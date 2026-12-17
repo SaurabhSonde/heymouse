@@ -255,8 +255,6 @@
 .shot-hi { width: 124px; transition: transform .5s cubic-bezier(.3,1.2,.4,1), opacity .3s ease; }
 .shot-stage { position: relative; padding: 8px; overflow: hidden; }
 /* Phones: the window stays at half size and the stage scrolls sideways. */
-.shot-stage.is-narrow { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-.shot-stage.is-narrow::-webkit-scrollbar { display: none; }
 .shot-zoom { position: relative; overflow: hidden; }
 /* The real settings app, in its demo mode. Its own page is see-through
    around the window, so the stage's grid shows at the corners. */
