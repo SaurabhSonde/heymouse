@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/hidpp", "crates/heymoused", "crates/heymouse-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "UNLICENSED"
+repository = "https://github.com/SaurabhSonde/heymouse"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
