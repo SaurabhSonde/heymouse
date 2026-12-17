@@ -28,6 +28,7 @@ use hidpp::probe::probe_slot;
 use hidpp::{Device, Report, Transport};
 
 use heymouse_actions::{Runner, UinputSink};
+use heymouse_config::HapticPattern;
 
 use crate::apply::apply;
 use crate::buttons::Output;
@@ -332,6 +333,34 @@ fn pinned_ring(
     }
 }
 
+/// Plays a pattern once on every connected mouse, for the app's "Feel it
+/// on your mouse". A mouse without a haptic motor logs why and stays quiet.
+fn play_haptic(
+    nodes: &mut BTreeMap<PathBuf, OpenNode>,
+    input: &mut Input,
+    news: &mut News,
+    pattern: HapticPattern,
+) {
+    for node in nodes.values_mut() {
+        let long_only = node.info.long_only();
+        let short = node.short_name();
+        for (slot, b) in node.buttons.iter_mut() {
+            let mut dev = Device::new(&mut node.hidraw, *slot).with_long_only(long_only);
+            let lines = run_outputs(
+                vec![Output::Haptic(pattern)],
+                &mut dev,
+                input.runner.as_mut(),
+                &mut b.haptics,
+                &mut news.ring,
+            );
+            for line in lines {
+                println!("{short}/{slot}: {line}");
+            }
+            node.pending.extend(dev.take_events());
+        }
+    }
+}
+
 /// Picks the profile again after the focus or the settings changed.
 fn refresh_profile(shared: &Shared, news: &mut News) {
     let mut state = shared.lock();
@@ -600,6 +629,7 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                 Command::RingPick(_) | Command::RingHover(_) => {
                     pinned_ring(&mut nodes, &mut input, &mut news, &cmd);
                 }
+                Command::PlayHaptic(p) => play_haptic(&mut nodes, &mut input, &mut news, p),
             }
         }
 

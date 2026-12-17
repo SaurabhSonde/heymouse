@@ -285,3 +285,40 @@
 .hm-range [data-slot="slider-thumb"] :focus-visible {
   box-shadow: none;
 }
+
+/* The haptics wave and pattern tiles; see screens/haptics.tsx. */
+.hm-scope path.wv {
+  fill: none;
+  stroke: rgb(var(--ink));
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hm-scope.play path.wv {
+  stroke: rgb(var(--acc));
+  stroke-dasharray: 1;
+  animation: hm-trace 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes hm-trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.hm-pat svg path {
+  fill: none;
+  stroke: rgb(var(--ink) / 0.7);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hm-pat.on svg path {
+  stroke: rgb(var(--acc));
+}
+@media (prefers-reduced-motion: reduce) {
+  .hm-scope.play path.wv {
+    animation: none;
+  }
+}

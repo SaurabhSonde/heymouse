@@ -51,6 +51,7 @@ use zbus::object_server::SignalEmitter;
 
 use crate::mouse_buttons::RingSignal;
 use crate::shared::{ActiveProfile, Focus, Shared};
+use heymouse_config::HapticPattern;
 
 pub const NAME: &str = "app.heymouse.Daemon1";
 pub const PATH: &str = "/app/heymouse/Daemon1";
@@ -71,6 +72,15 @@ pub enum Command {
     RingPick(Option<usize>),
     /// The pointer moved onto a pinned ring's slot.
     RingHover(usize),
+    /// The app's "Feel it on your mouse": play this pattern once.
+    PlayHaptic(HapticPattern),
+}
+
+/// A pattern by its name in the settings file, like `double-tick`.
+fn haptic_pattern(name: &str) -> Option<HapticPattern> {
+    use serde::de::value::{Error, StrDeserializer};
+    use serde::Deserialize;
+    HapticPattern::deserialize(StrDeserializer::<Error>::new(name)).ok()
 }
 
 /// A slot number from the extension: 0 to 7, or `None` for anything else.
@@ -167,6 +177,16 @@ impl Daemon {
 
     fn ring_pick(&self, slot: i32) {
         let _ = self.commands.send(Command::RingPick(ring_slot(slot)));
+    }
+
+    /// Plays a haptic pattern once on the connected mice, so the app can
+    /// let you feel it. Does nothing on a mouse without a haptic motor.
+    fn play_haptic(&self, pattern: String) -> fdo::Result<()> {
+        let p = haptic_pattern(&pattern).ok_or_else(|| {
+            fdo::Error::InvalidArgs(format!("no haptic pattern called {pattern:.40}"))
+        })?;
+        let _ = self.commands.send(Command::PlayHaptic(p));
+        Ok(())
     }
 
     fn ring_hover(&self, slot: i32) {
@@ -318,6 +338,20 @@ impl Bus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn haptic_patterns_by_their_file_names() {
+        assert_eq!(haptic_pattern("tick"), Some(HapticPattern::Tick));
+        assert_eq!(
+            haptic_pattern("double-tick"),
+            Some(HapticPattern::DoubleTick)
+        );
+        assert_eq!(haptic_pattern("ramp-up"), Some(HapticPattern::RampUp));
+        assert_eq!(haptic_pattern("heartbeat"), Some(HapticPattern::Heartbeat));
+        assert_eq!(haptic_pattern("DoubleTick"), None);
+        assert_eq!(haptic_pattern(""), None);
+        assert_eq!(haptic_pattern("tick; rm"), None);
+    }
 
     #[test]
     fn ring_slots_from_the_extension_are_checked() {

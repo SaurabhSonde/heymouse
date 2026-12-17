@@ -2,13 +2,13 @@ import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { modelFor } from "@/components/mouse/models";
 import { Range } from "@/components/range";
+import { Card, Row } from "@/components/section";
 import { Segmented } from "@/components/segmented";
 import { ErrorLine, useEditRunner } from "@/components/side-panel";
 import { Toggle } from "@/components/toggle";
 import type { Config, Device, Edit, Settings } from "@/lib/backend";
 import { ALL_APPS, label as bindingLabel, resolve } from "@/lib/bindings";
 import type { Navigate } from "@/lib/screens";
-import { cn } from "@/lib/utils";
 
 const DPI_MIN = 400;
 const DPI_MAX = 8000;
@@ -27,50 +27,6 @@ const MODE_TEXT: Record<Mode, string> = {
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");
-
-function Card({
-  title,
-  aside,
-  children,
-  className,
-}: {
-  title: string;
-  aside?: React.ReactNode;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <section aria-label={title} className={cn("rounded-xl bg-card shadow-card", className)}>
-      <div className="flex min-h-8 items-center justify-between gap-3 px-5 pt-4 pb-1">
-        <h2 className="text-ui font-semibold tracking-[-0.005em]">{title}</h2>
-        {aside}
-      </div>
-      <div className="px-5 pb-2">{children}</div>
-    </section>
-  );
-}
-
-function Row({
-  title,
-  detail,
-  children,
-  first,
-}: {
-  title: string;
-  detail?: string;
-  children: React.ReactNode;
-  first?: boolean;
-}) {
-  return (
-    <div className={cn("flex min-h-14 items-center justify-between gap-4 py-3", !first && "border-t border-line/6")}>
-      <div className="min-w-0">
-        <div className="text-label font-medium">{title}</div>
-        {detail && <div className="mt-0.5 text-meta text-sub">{detail}</div>}
-      </div>
-      <div className="flex flex-none items-center">{children}</div>
-    </div>
-  );
-}
 
 /** A small slider with its number beside it, for a row. */
 function RowRange({

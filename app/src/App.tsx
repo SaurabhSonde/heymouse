@@ -13,6 +13,7 @@ import { NoMouse } from "@/screens/no-mouse";
 import { Buttons } from "@/screens/buttons";
 import { Ring } from "@/screens/ring";
 import { Scroll } from "@/screens/scroll";
+import { Haptics } from "@/screens/haptics";
 import { Overview } from "@/screens/overview";
 
 const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [], activeProfile: "" };
@@ -96,6 +97,13 @@ export default function App() {
                 settings={state.status === "ready" ? state.settings : null}
                 onEdit={edit}
                 onNavigate={go}
+              />
+            ) : screen === "haptics" ? (
+              <Haptics
+                key={snapshot.devices[0].id}
+                device={snapshot.devices[0]}
+                settings={state.status === "ready" ? state.settings : null}
+                onEdit={edit}
               />
             ) : (
               <ComingNext key={screen} id={screen} />
