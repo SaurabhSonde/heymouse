@@ -20,8 +20,17 @@ trap 'rm -rf "$work"' EXIT
 export HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config"
 mkdir -p "$HOME" "$XDG_DATA_HOME/gnome-shell/extensions" "$XDG_CONFIG_HOME"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
-cp -r "$ext" "$XDG_DATA_HOME/gnome-shell/extensions/"
-cp -r "$here/unsafe-mode@heymouse.test" "$XDG_DATA_HOME/gnome-shell/extensions/"
+exts="$XDG_DATA_HOME/gnome-shell/extensions"
+major=$(gnome-shell --version | grep -o '[0-9]*' | head -1)
+if [ "$major" -lt 45 ]; then
+    # GNOME 42 to 44 take the older extension format, built from the same
+    # source.
+    python3 "$here/../legacy.py" "$ext" "$exts/heymouse@heymouse.app"
+    python3 "$here/../legacy.py" "$here/unsafe-mode@heymouse.test" "$exts/unsafe-mode@heymouse.test"
+else
+    cp -r "$ext" "$exts/"
+    cp -r "$here/unsafe-mode@heymouse.test" "$exts/"
+fi
 
 # GNOME Shell needs a system bus. CI machines and desktops have one.
 if [ ! -S /run/dbus/system_bus_socket ]; then
