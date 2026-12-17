@@ -172,16 +172,21 @@ jobs:
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     steps:
-      - name: Call the Cloudflare Pages deploy hook
-        # The hook's address is the repo secret CF_PAGES_DEPLOY_HOOK (see
+      - name: Call the Cloudflare deploy hook
+        # heymouse.app is a Cloudflare Worker built from this repo. Its deploy
+        # hook's address is the repo secret CLOUDFLARE_DEPLOY_HOOK (see
         # site/README.md). Without it this step only says so.
         env:
-          HOOK: ${{ secrets.CF_PAGES_DEPLOY_HOOK }}
+          HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
           if [ -z "$HOOK" ]; then
-            echo "::notice::CF_PAGES_DEPLOY_HOOK isn't set, so heymouse.app wasn't rebuilt."
+            echo "::notice::CLOUDFLARE_DEPLOY_HOOK isn't set, so heymouse.app wasn't rebuilt."
             exit 0
           fi
-          curl -fsS -X POST "$HOOK" > /dev/null
-          echo "Cloudflare Pages is rebuilding heymouse.app for $TAG."
+          answer=$(curl -fsS -X POST "$HOOK")
+          if [ "$(jq -r .success <<<"$answer")" != "true" ]; then
+            echo "::error::Cloudflare didn't start a build: $(jq -c .errors <<<"$answer")"
+            exit 1
+          fi
+          echo "Cloudflare is rebuilding heymouse.app for $TAG (build $(jq -r .result.build_uuid <<<"$answer"))."
