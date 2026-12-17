@@ -10,8 +10,8 @@ export const CONTRIBUTING = REPO + "/blob/main/CONTRIBUTING.md";
 export const ISSUES = REPO + "/issues";
 export const RELEASE_LIST = REPO + "/releases";
 
-/** The app's version, from app/src-tauri/tauri.conf.json (see vite.config.ts). */
-export const VERSION: string = __HM_VERSION__;
+/** The app's version, from app/src-tauri/tauri.conf.json (see next.config.ts). */
+export const VERSION: string = process.env.HM_VERSION ?? "";
 
 /** The parts of the mouse the hero labels, with where their leader lines go. */
 export const PARTS = [

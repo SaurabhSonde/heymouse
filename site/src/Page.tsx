@@ -1,8 +1,9 @@
+"use client";
 // The HeyMouse landing page. Ported from the approved design (a design-canvas
 // page) as one React class component: `vals()` works out every class name
 // and text from the state, the way the design's page script did, and
-// `render()` is the design's markup. The page is prerendered at build time
-// (scripts/prerender.mjs) and hydrated in the browser.
+// `render()` is the design's markup. Next.js renders it to HTML at build
+// time (src/app/page.tsx) and it hydrates in the browser.
 import { Component, Fragment, createRef, type KeyboardEvent, type PointerEvent } from "react";
 import {
   APPS, CONTRIBUTING, CONTROLS, DISTROS, FAQ, ISSUES, LEVELS, MACH, NAV, PARTS, RELEASES, RELEASE_LIST, REPO,
@@ -271,7 +272,7 @@ export class Page extends Component<object, S> {
 
   /** The page's own colours and motion, outside React's tree too: the html
    * element carries `dark` and `calm` (set before first paint by the inline
-   * script in index.html), so the body and scroll bars match. */
+   * script in src/app/layout.tsx), so the body and scroll bars match. */
   paintBody(theme: "light" | "dark", calm: boolean) {
     const dark = theme === "dark";
     const html = document.documentElement;

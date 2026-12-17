@@ -12,4 +12,7 @@ ring-shots/
 /app/src/lib/cn-tables.ts
 /site/node_modules
 /site/dist
-/site/dist-ssr
+/site/next-env.d.ts
+/site/*.tsbuildinfo
+/site/scripts/og/card.html
+/site/.next/

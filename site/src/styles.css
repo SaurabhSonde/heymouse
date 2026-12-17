@@ -5,7 +5,7 @@
 @import "@fontsource-variable/geist-mono";
 
 /* Dark mode is a `dark` class: on <html> before the page starts (see the
-   script in index.html) and on the page's root div after. */
+   script in src/app/layout.tsx) and on the page's root div after. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Colours are channels in --c-* variables, so dark mode only swaps the
