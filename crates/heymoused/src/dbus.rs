@@ -23,11 +23,11 @@
 //!
 //! Signals: `DevicesChanged()`, `ConfigChanged()`, `FocusChanged(s, s)`,
 //! `ActiveProfileChanged(s, s)`,
-//! and for the app and the GNOME extension `ButtonPressed(s, q, b)`,
-//! `ShowRing(as)`, `HighlightRingSlot(i)` and `HideRing()`. The last four
-//! are part of the interface now so the clients can be written against it;
-//! the service sends them once button handling and the action ring (#15)
-//! move into it.
+//! `ButtonPressed(s, q, b)` (device id, control id, pressed) for every
+//! press and release of a diverted button, and for the GNOME extension
+//! `ShowRing(as)`, `HighlightRingSlot(i)` and `HideRing()`. The ring
+//! signals are part of the interface now so the extension can be written
+//! against it; the service sends them once the action ring (#15) is in.
 
 use std::sync::mpsc::Sender;
 
@@ -254,6 +254,10 @@ impl Bus {
             "ActiveProfileChanged",
             &(active.id.as_str(), active.name.as_str()),
         );
+    }
+
+    pub fn button_pressed(&self, device: &str, control: u16, pressed: bool) {
+        self.emit("ButtonPressed", &(device, control, pressed));
     }
 
     pub fn focus_changed(&self, focus: &Focus) {

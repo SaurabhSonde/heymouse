@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 hidpp = { path = "../hidpp" }
 heymouse-config = { path = "../heymouse-config" }
-ctrlc = "3"
+heymouse-actions = { path = "../heymouse-actions" }
+ctrlc = { version = "3", features = ["termination"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 serde = "1"

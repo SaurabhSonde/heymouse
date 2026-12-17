@@ -16,8 +16,10 @@
 //! - `--once`: apply once and exit, without joining D-Bus.
 
 mod apply;
+mod buttons;
 mod conflicts;
 mod link;
+mod mouse_buttons;
 mod shared;
 
 use std::path::PathBuf;
