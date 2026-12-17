@@ -1,12 +1,13 @@
+"use client";
 // The HeyMouse landing page. Ported from the approved design (a design-canvas
 // page) as one React class component: `vals()` works out every class name
 // and text from the state, the way the design's page script did, and
-// `render()` is the design's markup. The page is prerendered at build time
-// (scripts/prerender.mjs) and hydrated in the browser.
+// `render()` is the design's markup. Next.js renders it to HTML at build
+// time (src/app/page.tsx) and it hydrates in the browser.
 import { Component, Fragment, createRef, type KeyboardEvent, type PointerEvent } from "react";
 import {
   APPS, CONTRIBUTING, CONTROLS, DISTROS, FAQ, ISSUES, LEVELS, MACH, NAV, PARTS, RELEASES, RELEASE_LIST, REPO,
-  SHOTS, SHOT_NOTES, SLOTS, STATUS, SYNC_START, VERSION, type Scr, type SyncState,
+  RELEASE, SHOTS, SHOT_NOTES, SLOTS, STAGE, STATUS, SYNC_START, VERSION, type Scr, type SyncState,
 } from "./content";
 import { mouseSvg } from "./mouse";
 
@@ -25,11 +26,15 @@ type S = {
   auto?: number;
   sec?: string | null;
   part?: number;
+  /** Added to the auto-cycle, so it carries on from the last part hovered. */
+  partOff?: number;
   shotTab?: Scr;
   shotScr?: Scr;
   shotW?: number;
   shotFade?: string;
   frameSrc?: string;
+  /** The preview loads only once its section is near the screen. */
+  frameOn?: boolean;
   open?: boolean;
   hover?: number;
   ticks?: number;
@@ -75,9 +80,12 @@ export class Page extends Component<object, S> {
   state: S = {};
   frame = createRef<HTMLIFrameElement>();
   private _iv?: ReturnType<typeof setInterval>;
+  /** When a hover last started or ended, so the cycle never jumps under the pointer. */
+  private _held = 0;
   private _t?: ReturnType<typeof setTimeout>;
   private _timers: ReturnType<typeof setTimeout>[] = [];
   private _io?: IntersectionObserver;
+  private _frameIO?: IntersectionObserver;
   private _shotRO?: ResizeObserver;
   private _mq?: MediaQueryList;
   private _onScheme?: (ev: MediaQueryListEvent) => void;
@@ -142,6 +150,8 @@ export class Page extends Component<object, S> {
     this._iv = setInterval(() => {
       if (document.hidden) return;
       if (this.state.calm) return;
+      const s0 = this.state;
+      if ((s0.part ?? -1) >= 0 || (s0.row ?? -1) >= 0 || Date.now() - this._held < 2800) return;
       this.setState((s) => ({ auto: (s.auto || 0) + 1 }));
     }, 2800);
     try {
@@ -183,6 +193,22 @@ export class Page extends Component<object, S> {
     } catch {
       /* fixed size */
     }
+    // The live preview is a whole app (about 180 kB of script), so it loads
+    // when its section comes within a screen or so, not with the page.
+    const near = () => this.setState({ frameOn: true });
+    const sec = document.getElementById("preview");
+    if (sec && "IntersectionObserver" in window) {
+      this._frameIO = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((en) => en.isIntersecting)) {
+            this._frameIO?.disconnect();
+            near();
+          }
+        },
+        { rootMargin: "100% 0px" },
+      );
+      this._frameIO.observe(sec);
+    } else near();
     // the preview says which screen it shows, when you move around inside it
     this._onMessage = (ev: MessageEvent) => {
       const f = this.frame.current;
@@ -219,6 +245,7 @@ export class Page extends Component<object, S> {
     this._timers.forEach(clearTimeout);
     clearTimeout(this._t);
     this._io?.disconnect();
+    this._frameIO?.disconnect();
     if (this._top) window.removeEventListener("scroll", this._top);
     this._shotRO?.disconnect();
     if (this._shotMeasure) window.removeEventListener("resize", this._shotMeasure);
@@ -271,7 +298,7 @@ export class Page extends Component<object, S> {
 
   /** The page's own colours and motion, outside React's tree too: the html
    * element carries `dark` and `calm` (set before first paint by the inline
-   * script in index.html), so the body and scroll bars match. */
+   * script in src/app/layout.tsx), so the body and scroll bars match. */
   paintBody(theme: "light" | "dark", calm: boolean) {
     const dark = theme === "dark";
     const html = document.documentElement;
@@ -336,15 +363,15 @@ export class Page extends Component<object, S> {
 
     // hero: parts of the mouse
     const part = st.part ?? -1;
-    const activePart = part >= 0 ? part : auto % 6;
+    const activePart = part >= 0 ? part : (auto + (st.partOff ?? 0)) % 6;
     const leads = PARTS.map((p, i) => {
       const on = i === activePart;
       const ex = p.side === "r" ? 596 : 284,
         hx = p.side === "r" ? 612 : 268;
       return {
         d: "M" + p.x + " " + p.y + "L" + ex + " " + p.ly + "H" + hx,
-        cls: "transition-[stroke-opacity] duration-500 " + (on ? "[stroke-opacity:.85]" : "[stroke-opacity:.16]"),
-        ring: on ? "g-dot" : "opacity-0",
+        cls: "transition-[stroke-opacity] duration-300 ease-out " + (on ? "[stroke-opacity:.85]" : "[stroke-opacity:.16]"),
+        ring: "transition-opacity duration-300 ease-out " + (on ? "opacity-100" : "opacity-0"),
         x: p.x,
         y: p.y,
       };
@@ -356,13 +383,21 @@ export class Page extends Component<object, S> {
         note: p.note,
         pos: { [p.side === "r" ? "left" : "right"]: "69.5%", top: ((p.ly / 520) * 100).toFixed(2) + "%" },
         cls:
-          "pointer-events-auto absolute w-[210px] -translate-y-1/2 rounded-[10px] px-2.5 py-1.5 outline-none transition-[opacity,background-color] duration-500 focus-visible:bg-white " +
+          "pointer-events-auto absolute w-[210px] -translate-y-1/2 rounded-[10px] px-2.5 py-1 outline-none transition-[opacity,background-color] duration-300 ease-out focus-visible:bg-white " +
           (p.side === "l" ? "text-right " : "text-left ") +
           (on ? "opacity-100" : "opacity-40 hover:opacity-100"),
         mcls: "flex items-start gap-3 px-4 py-3 transition-colors duration-500 " + (on ? "bg-white" : "bg-white/70"),
         mdot: "mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-500 " + (on ? "bg-accent" : "bg-ink/15"),
-        enter: () => this.setState({ part: i }),
-        leave: () => this.setState({ part: -1 }),
+        enter: () => {
+          this._held = Date.now();
+          this.setState({ part: i });
+        },
+        // Leaving a label keeps it lit and lets the cycle go on from it, so
+        // moving between labels never flashes another part.
+        leave: () => {
+          this._held = Date.now();
+          this.setState((s) => ({ part: -1, partOff: (((i - ((s.auto || 0) % 6)) % 6) + 6) % 6 }));
+        },
       };
     });
     const sec = st.sec || null;
@@ -609,8 +644,14 @@ export class Page extends Component<object, S> {
       badge:
         "grid h-6 w-6 shrink-0 place-items-center rounded-full font-mono text-[11px] transition-colors duration-300 " +
         (i === activeRow ? (i === 3 ? "bg-accent text-white" : "bg-ink text-white") : "bg-canvas text-sub"),
-      enter: () => this.setState({ row: i }),
-      leave: () => this.setState({ row: -1 }),
+      enter: () => {
+        this._held = Date.now();
+        this.setState({ row: i });
+      },
+      leave: () => {
+        this._held = Date.now();
+        this.setState({ row: -1 });
+      },
     }));
     const mk = CONTROLS.map((_, i) => ({
       c: "transition-[fill] duration-300 " + (i === activeRow ? (i === 3 ? "fill-accent" : "fill-ink") : "fill-white"),
@@ -732,7 +773,7 @@ export class Page extends Component<object, S> {
       shotNote: SHOT_NOTES[shotScr][1],
       stageCls: "shot-stage" + (narrow ? " is-narrow" : ""),
       swipeCls: narrow ? "m-0 text-[12.5px] text-faint" : "hidden",
-      frameSrc: st.frameSrc,
+      frameSrc: st.frameOn ? st.frameSrc : undefined,
       rootCls,
       motionOpts,
       toggleTheme: () => this.setTheme(dark ? "light" : "dark", true),
@@ -744,6 +785,8 @@ export class Page extends Component<object, S> {
       copyAria: copied ? "Command copied" : "Copy install command",
       leads,
       labels,
+      hovering: part >= 0,
+      activePart,
       down,
       move,
       up,
@@ -826,7 +869,7 @@ export class Page extends Component<object, S> {
             </Fragment>))}
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <span className="tnum hidden font-mono text-[11.5px] text-faint sm:inline">v{VERSION}</span>
+            <span className="tnum hidden items-center gap-1.5 font-mono text-[11.5px] text-faint sm:inline-flex">v{VERSION}{STAGE && <span className="rounded-full bg-accent/10 px-1.5 py-px font-mono text-[9.5px] font-medium uppercase tracking-[0.06em] text-accent-ink">{STAGE}</span>}</span>
             <button type="button" onClick={v.toggleTheme} aria-label={v.themeAria} className="tap grid h-8 w-8 place-items-center rounded-[9px] text-sub transition-colors duration-200 hover:bg-ink/[.05] hover:text-ink">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="dark:hidden" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="hidden dark:block" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
@@ -853,8 +896,8 @@ export class Page extends Component<object, S> {
             <span className="rounded-full bg-canvas px-2 py-0.5 font-mono text-[11px] text-ink">New</span>
             Haptic feedback, on Linux
           </p>
-          <h1 id="hero-title" className="g-fade m-0 mt-7 max-w-[820px] text-[clamp(40px,6.4vw,80px)] font-[560] leading-[1] tracking-[-0.047em]" style={{ animationDelay: '.12s' }}>The mouse app Linux&nbsp;never&nbsp;had.</h1>
-          <p className="g-fade m-0 mt-6 max-w-[520px] text-[16px] leading-[1.6] text-sub sm:text-[17.5px]" style={{ animationDelay: '.2s' }}>Set every button the way you like. Feel each click through the thumb pad. Give every app its own setup, switched for you.</p>
+          <h1 id="hero-title" className="g-rise m-0 mt-7 max-w-[820px] text-[clamp(40px,6.4vw,80px)] font-[560] leading-[1] tracking-[-0.047em]" style={{ animationDelay: '.12s' }}>The mouse app Linux&nbsp;never&nbsp;had.</h1>
+          <p className="g-rise m-0 mt-6 max-w-[520px] text-[16px] leading-[1.6] text-sub sm:text-[17.5px]" style={{ animationDelay: '.2s' }}>Set every button the way you like. Feel each click through the thumb pad. Give every app its own setup, switched for you.</p>
           <div className="g-fade mt-9 flex flex-wrap items-center justify-center gap-2.5" style={{ animationDelay: '.28s' }}>
             <a href="#get" className="btn-ink group inline-flex h-11 items-center gap-2 rounded-[11px] bg-ink px-5 text-[14.5px] font-medium text-white no-underline transition-[scale,background-color] duration-200 hover:bg-ink/85 active:scale-[.97]">
               Install for Linux
@@ -869,12 +912,14 @@ export class Page extends Component<object, S> {
         </div>
 
         {/* product stage */}
-        <div className="hero-stage g-mouse relative mx-auto mt-12 max-w-[880px] sm:mt-16" style={{ animationDelay: '.3s' }}>
+        <div className={"hero-stage g-mouse relative mx-auto mt-12 max-w-[880px] sm:mt-16 hp-" + v.activePart} style={{ animationDelay: '.3s' }}>
           <svg viewBox="0 0 880 520" className="block h-auto w-full overflow-visible" aria-hidden="true">
             <defs><filter id="hero-blur" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="12"></feGaussianBlur></filter></defs>
             <ellipse cx="440" cy="496" rx="160" ry="13" fill="#000000" opacity=".14" filter="url(#hero-blur)" className="g-shadow"></ellipse>
           </svg>
-          <div className="g-float pointer-events-none absolute inset-0 will-change-transform">
+          {/* The dots, leader lines and labels float with the mouse, so each dot
+              stays on its button. */}
+          <div className={"g-float pointer-events-none absolute inset-0 will-change-transform" + (v.hovering ? " [animation-play-state:paused]" : "")}>
             <div className="g-buzz absolute inset-0 dark:brightness-[.9]">
               <svg viewBox="0 0 880 520" className="block h-full w-full overflow-visible" role="img" aria-label="Drawing of the mouse from above, with its buttons labelled">
                 <g transform="translate(260 20) scale(.9)">
@@ -882,25 +927,25 @@ export class Page extends Component<object, S> {
                 </g>
               </svg>
             </div>
-          </div>
-          <svg viewBox="0 0 880 520" className="pointer-events-none absolute inset-0 hidden h-full w-full overflow-visible text-ink md:block" aria-hidden="true">
-            <g fill="none">
-              {v.leads.map((l, i) => (
-                <g key={i}>
-                  <path d={l.d} stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" className={l.cls}></path>
-                  <circle cx={l.x} cy={l.y} r="9" fill="#FF5A1F" className={l.ring}></circle>
-                  <circle cx={l.x} cy={l.y} r="3.5" stroke="currentColor" className="fill-white" strokeWidth="1.5" vectorEffect="non-scaling-stroke"></circle>
-                </g>
-              ))}
-            </g>
-          </svg>
-          <div className="pointer-events-none absolute inset-0 hidden md:block">
-            {v.labels.map((b, b_i) => (<Fragment key={b_i}>
-              <button type="button" onMouseEnter={b.enter} onMouseLeave={b.leave} onFocus={b.enter} onBlur={b.leave} className={b.cls} style={b.pos}>
-                <span className="block text-[13.5px] font-medium tracking-[-0.01em]">{b.name}</span>
-                <span className="mt-0.5 block text-[12.5px] leading-[1.45] text-sub">{b.note}</span>
-              </button>
-            </Fragment>))}
+            <svg viewBox="0 0 880 520" className="pointer-events-none absolute inset-0 hidden h-full w-full overflow-visible text-ink md:block" aria-hidden="true">
+              <g fill="none">
+                {v.leads.map((l, i) => (
+                  <g key={i}>
+                    <path d={l.d} stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" className={l.cls}></path>
+                    <g className={l.ring}><circle cx={l.x} cy={l.y} r="9" fill="#FF5A1F" className="g-dot"></circle></g>
+                    <circle cx={l.x} cy={l.y} r="3.5" stroke="currentColor" className="fill-white" strokeWidth="1.5" vectorEffect="non-scaling-stroke"></circle>
+                  </g>
+                ))}
+              </g>
+            </svg>
+            <div className="pointer-events-none absolute inset-0 hidden md:block">
+              {v.labels.map((b, b_i) => (<Fragment key={b_i}>
+                <button type="button" onMouseEnter={b.enter} onMouseLeave={b.leave} onFocus={b.enter} onBlur={b.leave} className={b.cls} style={b.pos}>
+                  <span className="block text-[13.5px] font-medium tracking-[-0.01em]">{b.name}</span>
+                  <span className="mt-0.5 block text-[12.5px] leading-[1.45] text-sub">{b.note}</span>
+                </button>
+              </Fragment>))}
+            </div>
           </div>
         </div>
 
@@ -933,7 +978,7 @@ export class Page extends Component<object, S> {
           <div className="border-t border-ink/[.07] py-5 md:col-span-3 md:border-t-0 md:pl-6">
             <p className="m-0 font-mono text-[11px] uppercase tracking-[0.08em] text-faint">Source code</p>
             <a href={REPO} className="tap u-line group mt-2.5 inline-flex items-center gap-1.5 text-[14.5px] font-medium tracking-[-0.01em] no-underline">Code on GitHub<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true"><path d="M5 11l6-6M6 5h5v5"></path></svg></a>
-            <p className="m-0 mt-2 text-[12.5px] text-faint">Early development, v{VERSION}</p>
+            <p className="m-0 mt-2 text-[12.5px] text-faint">{RELEASE ? (STAGE || "Stable") + ", v" + VERSION : "First release coming soon"}</p>
           </div>
         </div>
       </section>
@@ -994,11 +1039,11 @@ export class Page extends Component<object, S> {
         <div className="g-reveal mt-10 grid sm:mt-12 grid-cols-1 gap-3 md:grid-cols-12">
           <div className="relative overflow-hidden rounded-[22px] bg-canvas hair md:col-span-8">
             <span className="fine-grid pointer-events-none absolute inset-0" aria-hidden="true"></span>
-            <button type="button" className="relative block h-[460px] w-full touch-none sm:h-[520px] select-none text-left outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-ink)/.55)]" onPointerDown={v.down} onPointerMove={v.move} onPointerUp={v.up} onPointerCancel={v.cancel} onKeyDown={v.key} aria-label="Action ring demo. Press and hold, move toward an action, then let go. With a keyboard, press Enter, use the arrow keys, then Enter again.">
-              <span className="pointer-events-none absolute left-5 top-4 flex items-center gap-2 text-[12.5px] text-sub"><span className={v.stateDot}></span>{v.ringState}</span>
-              <span className="pointer-events-none absolute right-5 top-4 hidden items-center gap-1.5 text-[12px] text-faint sm:flex"><kbd className="rounded-[5px] bg-white px-1.5 py-[1px] font-mono text-[10.5px] text-sub shadow-[0_0_0_1px_rgb(var(--c-ink)/.1),0_1px_0_rgba(11,11,12,.12)]">Enter</kbd><span>to try with keys</span></span>
+            <button type="button" className="relative block h-[460px] w-full touch-none sm:h-[520px] select-none text-left outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-ink)/.55)]" onPointerDown={v.down} onPointerMove={v.move} onPointerUp={v.up} onPointerCancel={v.cancel} onKeyDown={v.key} aria-label="Press and hold, like the thumb pad: action ring demo. Move toward an action, then let go. With a keyboard, press Enter, use the arrow keys, then Enter again.">
+              <span className="pointer-events-none absolute left-5 top-4 flex items-center gap-2 text-[12.5px] text-sub" aria-hidden="true"><span className={v.stateDot}></span>{v.ringState}</span>
+              <span className="pointer-events-none absolute right-5 top-4 hidden items-center gap-1.5 text-[12px] text-faint sm:flex" aria-hidden="true"><kbd className="rounded-[5px] bg-white px-1.5 py-[1px] font-mono text-[10.5px] text-sub shadow-[0_0_0_1px_rgb(var(--c-ink)/.1),0_1px_0_rgba(11,11,12,.12)]">Enter</kbd><span>to try with keys</span></span>
 
-              <span className={v.hintCls}>
+              <span className={v.hintCls} aria-hidden="true">
                 <span className="relative grid h-16 w-16 place-items-center">
                   <span className="g-press absolute inset-0 rounded-full bg-ink/10"></span>
                   <span className="g-press absolute inset-0 rounded-full bg-ink/10" style={{ animationDelay: '1s' }}></span>
@@ -1157,7 +1202,7 @@ export class Page extends Component<object, S> {
             </div>
             <div className="flex flex-col rounded-[22px] bg-white p-5 hair sm:p-6">
               <div className="flex items-center justify-between">
-                <p className="m-0 flex items-center gap-2 text-[15px] font-medium tracking-[-0.01em]">Sync across computers<span className="rounded-full bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-accent">Coming soon</span></p>
+                <p className="m-0 flex items-center gap-2 text-[15px] font-medium tracking-[-0.01em]">Sync across computers<span className="rounded-full bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-accent-ink">Coming soon</span></p>
                 <span className="relative grid h-7 w-7 place-items-center rounded-[8px] bg-ink text-white">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"></path></svg>
                   <span className={v.cloudPulse} aria-hidden="true"></span>
@@ -1198,6 +1243,12 @@ export class Page extends Component<object, S> {
             <h2 id="get-title" className="m-0 mt-5 text-[clamp(30px,4.2vw,50px)] font-[560] leading-[1.05] tracking-[-0.042em]">Get HeyMouse.</h2>
             <p className="m-0 mt-4 max-w-[380px] text-[16px] leading-[1.65] text-sub">Download the package for your Linux and install it with one line. HeyMouse finds your mouse on its own.</p>
             <p className="m-0 mt-4 font-mono text-[11.5px] text-faint">64-bit Intel or AMD computer · Ubuntu 22.04 or newer, Debian, Fedora</p>
+            {STAGE && (
+              <p className="m-0 mt-5 flex max-w-[380px] items-start gap-2.5 text-[13px] leading-[1.6] text-sub">
+                <span className="mt-[3px] shrink-0 rounded-full bg-accent/10 px-1.5 py-px font-mono text-[9.5px] font-medium uppercase tracking-[0.06em] text-accent-ink">{STAGE}</span>
+                <span>{RELEASE ? "Version " + VERSION + " is a beta." : "The first release, " + VERSION + ", will be a beta."} It works day to day, but expect rough edges. <a href={ISSUES} className="tap u-line text-ink no-underline">Tell us what breaks</a>.</span>
+              </p>
+            )}
           </div>
           <div className="md:col-span-7">
             <p className="m-0 mb-3 flex items-center gap-2 text-[12.5px] text-sub" aria-live="polite"><span className={v.detectDot} aria-hidden="true"></span>{v.detectNote}</p>
@@ -1219,8 +1270,10 @@ export class Page extends Component<object, S> {
               </button>
             </div>
             <p className="m-0 mt-3 text-[12.5px] leading-[1.55] text-sub">
-              {v.distro.file ? (
-                <>First download <a href={RELEASES} className="tap u-line font-mono text-[12px] text-ink no-underline">{v.distro.file}</a> from the latest release, then run this in the folder you saved it to.</>
+              {v.distro.file && v.distro.url ? (
+                <>First download <a href={v.distro.url} className="tap u-line font-mono text-[12px] text-ink no-underline">{v.distro.file}</a> from the <a href={RELEASES} className="tap u-line text-ink no-underline">{RELEASE?.tag} release</a>, then run this in the folder you saved it to.</>
+              ) : v.distro.file ? (
+                <>The first release is coming soon. Once it&rsquo;s out, download <span className="font-mono text-[12px] text-ink">{v.distro.file}</span> from the <a href={RELEASES} className="tap u-line text-ink no-underline">releases page</a> and run this in the folder you saved it to.</>
               ) : (
                 <>There&rsquo;s no package for other Linux yet. Clone the code, then follow the build steps in <a href={CONTRIBUTING} className="tap u-line text-ink no-underline">CONTRIBUTING.md</a>.</>
               )}

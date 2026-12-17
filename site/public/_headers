@@ -1,0 +1,7 @@
+# Cloudflare Pages response headers (https://developers.cloudflare.com/pages/configuration/headers/).
+# Files under these paths have a content hash in their name, so browsers may keep them for a year.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/app-preview/assets/*
+  Cache-Control: public, max-age=31536000, immutable

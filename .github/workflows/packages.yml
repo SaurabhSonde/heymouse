@@ -3,7 +3,8 @@ name: Packages
 # Builds the .deb and .rpm, installs each on a clean Ubuntu and Fedora, and
 # on a version tag (v0.1.0) puts them on a draft GitHub release for a
 # person to look over and publish. A beta version (below 1.0.0, or with a
-# suffix such as 1.2.0-beta.1) is marked as a pre-release.
+# suffix such as 1.2.0-beta.1) is marked as a pre-release. Publishing a
+# release rebuilds the website (the site job).
 on:
   push:
     tags: ["v*"]
@@ -14,9 +15,13 @@ on:
       - "app/src-tauri/tauri.conf.json"
       - ".github/workflows/packages.yml"
   workflow_dispatch:
+  # Publishing a release (beta or stable) rebuilds heymouse.app, so its
+  # version, Beta label and download links follow the new release.
+  release:
+    types: [published]
 
 concurrency:
-  group: packages-${{ github.ref }}
+  group: packages-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -25,6 +30,7 @@ env:
 jobs:
   build:
     name: Build .deb and .rpm
+    if: github.event_name != 'release'
     # The oldest Ubuntu HeyMouse supports, so the binaries run on 22.04 and newer.
     runs-on: ubuntu-22.04
     steps:
@@ -160,3 +166,22 @@ jobs:
             title="$title beta"
           fi
           gh release create "$GITHUB_REF_NAME" packages/* --draft "${beta[@]}" --generate-notes --title "$title"
+
+  site:
+    name: Rebuild heymouse.app
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the Cloudflare Pages deploy hook
+        # The hook's address is the repo secret CF_PAGES_DEPLOY_HOOK (see
+        # site/README.md). Without it this step only says so.
+        env:
+          HOOK: ${{ secrets.CF_PAGES_DEPLOY_HOOK }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::notice::CF_PAGES_DEPLOY_HOOK isn't set, so heymouse.app wasn't rebuilt."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK" > /dev/null
+          echo "Cloudflare Pages is rebuilding heymouse.app for $TAG."

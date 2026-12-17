@@ -5,7 +5,7 @@
 @import "@fontsource-variable/geist-mono";
 
 /* Dark mode is a `dark` class: on <html> before the page starts (see the
-   script in index.html) and on the page's root div after. */
+   script in src/app/layout.tsx) and on the page's root div after. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* Colours are channels in --c-* variables, so dark mode only swaps the
@@ -21,6 +21,8 @@
   --color-canvas: rgb(var(--c-canvas));
   --color-white: rgb(var(--c-card));
   --color-accent: #ff5a1f;
+  /* The accent for small text, dark enough to read on the light page. */
+  --color-accent-ink: rgb(var(--c-accent-ink));
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
 }
@@ -34,6 +36,7 @@
     --c-mute: 138 138 144;
     --c-canvas: 243 243 241;
     --c-card: 255 255 255;
+    --c-accent-ink: 184 58 8;
     color-scheme: light;
   }
   :root.dark,
@@ -45,6 +48,7 @@
     --c-mute: 117 117 123;
     --c-canvas: 20 20 22;
     --c-card: 27 27 30;
+    --c-accent-ink: 255 122 74;
     color-scheme: dark;
   }
   /* Tailwind 3 drew borders in a grey by default; Tailwind 4 uses the text
@@ -116,6 +120,10 @@
 /* entrance */
 @keyframes g-fade { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 .g-fade { animation: g-fade 1s cubic-bezier(.16,1,.3,1) both; }
+/* The headline and intro are the page's largest paint, so they show at once
+   and only rise into place: a fade from 0 would hold back the first paint. */
+@keyframes g-rise { from { transform: translateY(8px); } to { transform: none; } }
+.g-rise { animation: g-rise .9s cubic-bezier(.16,1,.3,1) both; }
 @keyframes g-in { from { opacity: 0; } to { opacity: 1; } }
 .g-in { animation: g-in 1.2s ease both; }
 @keyframes g-mouse { from { opacity: 0; transform: translateY(24px) scale(.97); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
@@ -132,6 +140,12 @@
 @keyframes g-ripple { 0% { transform: scale(1); opacity: .7; } 60%,100% { transform: scale(2.4); opacity: 0; } }
 .g-ripple { transform-box: fill-box; transform-origin: center; animation: g-ripple 3.2s cubic-bezier(.2,.6,.3,1) infinite; }
 .g-ripple-2 { animation-delay: .2s; }
+/* Each part of the hero mouse moves only while its own label is lit: the
+   wheel's ribs for the main wheel, the ripple and the buzz for the thumb pad. */
+.hero-stage:not(.hp-0) .g-ribs { animation-play-state: paused; }
+.hero-stage .g-ripples { transition: opacity .3s ease-out; }
+.hero-stage:not(.hp-5) .g-ripples { opacity: 0; }
+.hero-stage:not(.hp-5) .g-buzz { animation: none; }
 @keyframes g-buzz { 0%,8%,100% { transform: translate(0,0); } 1% { transform: translate(-.8px,.3px); } 2.5% { transform: translate(.7px,-.3px); } 4% { transform: translate(-.4px,.2px); } 5.5% { transform: translate(.2px,0); } }
 .g-buzz { animation: g-buzz 3.2s linear infinite; }
 @keyframes g-blink { 50% { opacity: .25; } }

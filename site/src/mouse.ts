@@ -3,7 +3,7 @@
 // profiles and in the haptics card. Each copy needs its own ids, so `p` is a
 // prefix for the gradients, filters and clip paths.
 
-const RIPPLE = '<g transform="rotate(-24 72 424)"><ellipse cx="72" cy="424" rx="17" ry="27" fill="none" stroke="#FF5A1F" stroke-width="1.5" class="g-ripple"></ellipse><ellipse cx="72" cy="424" rx="17" ry="27" fill="none" stroke="#FF5A1F" stroke-width="1" class="g-ripple g-ripple-2"></ellipse></g>';
+const RIPPLE = '<g class="g-ripples" transform="rotate(-24 72 424)"><ellipse cx="72" cy="424" rx="17" ry="27" fill="none" stroke="#FF5A1F" stroke-width="1.5" class="g-ripple"></ellipse><ellipse cx="72" cy="424" rx="17" ry="27" fill="none" stroke="#FF5A1F" stroke-width="1" class="g-ripple g-ripple-2"></ellipse></g>';
 
 /** The drawing's inner SVG, in a 400 by 540 box. The hero copy has the
  * moving wheel ribs and the ripple around the thumb pad. */

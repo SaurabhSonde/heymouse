@@ -5,13 +5,28 @@
 export type Scr = "overview" | "buttons" | "ring" | "scroll" | "haptics" | "apps" | "sync" | "settings";
 
 export const REPO = "https://github.com/SaurabhSonde/heymouse";
-export const RELEASES = REPO + "/releases/latest";
 export const CONTRIBUTING = REPO + "/blob/main/CONTRIBUTING.md";
 export const ISSUES = REPO + "/issues";
 export const RELEASE_LIST = REPO + "/releases";
 
-/** The app's version, from app/src-tauri/tauri.conf.json (see vite.config.ts). */
-export const VERSION: string = __HM_VERSION__;
+/** The app's version, from app/src-tauri/tauri.conf.json (see next.config.ts). */
+type Asset = { name: string; url: string } | null;
+/** The newest published GitHub release, pre-releases included (see scripts/release.mjs). */
+export type Release = { tag: string; version: string; prerelease: boolean; url: string; published: string; deb: Asset; rpm: Asset };
+export const RELEASE: Release | null = JSON.parse(process.env.HM_RELEASE || "null");
+
+/** The released version, or before the first release the app's own version. */
+export const VERSION: string = RELEASE?.version ?? process.env.HM_VERSION ?? "";
+/**
+ * A version below 1.0.0 (like 0.1.0) or with a pre-release suffix (like
+ * 1.2.0-beta.1) is a beta: the nav, the install section and the hero's
+ * footer show a "Beta" label. From 1.0.0 on it goes by itself, and comes back
+ * for each x.y.0-beta.N. The app follows the same rule in
+ * app/src/lib/release.ts, and packaging/README.md explains the flow.
+ */
+export const STAGE = VERSION.includes("-") || Number.parseInt(VERSION.split(".")[0] ?? "", 10) < 1 ? "Beta" : "";
+/** This release's page, or the list of releases before the first one. */
+export const RELEASES = RELEASE?.url ?? REPO + "/releases";
 
 /** The parts of the mouse the hero labels, with where their leader lines go. */
 export const PARTS = [
@@ -93,13 +108,17 @@ export const STATUS: Record<SyncState, string> = {
   syncing: "Copying your setup…",
 };
 
-/** Packages come from GitHub Releases (packaging/build.sh makes them). */
-const DEB = `heymouse_${VERSION}_amd64.deb`;
-const RPM = `heymouse-${VERSION}-1.x86_64.rpm`;
+/**
+ * Packages come from the newest GitHub release (packaging/build.sh makes
+ * them). Before a release has them, the names are what the release will hold
+ * and `url` is empty, so the page says they're coming soon.
+ */
+const DEB = RELEASE?.deb ?? { name: `heymouse_${VERSION}_amd64.deb`, url: "" };
+const RPM = RELEASE?.rpm ?? { name: `heymouse-${VERSION.replace("-", "~")}-1.x86_64.rpm`, url: "" };
 export const DISTROS = [
-  { name: "Ubuntu, Debian", cmd: `sudo apt install ./${DEB}`, file: DEB },
-  { name: "Fedora", cmd: `sudo dnf install ./${RPM}`, file: RPM },
-  { name: "Other Linux", cmd: `git clone ${REPO}.git`, file: "" },
+  { name: "Ubuntu, Debian", cmd: `sudo apt install ./${DEB.name}`, file: DEB.name, url: DEB.url },
+  { name: "Fedora", cmd: `sudo dnf install ./${RPM.name}`, file: RPM.name, url: RPM.url },
+  { name: "Other Linux", cmd: `git clone ${REPO}.git`, file: "", url: "" },
 ];
 
 export const FAQ: [string, string][] = [
