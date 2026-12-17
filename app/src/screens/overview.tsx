@@ -4,7 +4,7 @@ import { Icon, type IconName } from "@/components/icon";
 import { LiveDot } from "@/components/live-dot";
 import { MousePicture } from "@/components/mouse-picture";
 import type { Slot } from "@/components/mouse/draw";
-import { CONTROL_SLOTS, SLOT_NAMES, aspect, modelFor, place, type Model } from "@/components/mouse/models";
+import { CONTROL_SLOTS, LIGHT_ONLY, SLOT_NAMES, aspect, modelFor, place, type Model } from "@/components/mouse/models";
 import { Card } from "@/components/ui/card";
 import { backend, type Device, type Summary } from "@/lib/backend";
 import type { ScreenId } from "@/lib/screens";
@@ -45,7 +45,7 @@ function usePresses(device: string) {
       if (e.pressed) {
         since.current = Date.now();
         setLit(slot);
-        setLast(slot);
+        if (!LIGHT_ONLY.has(e.control)) setLast(slot);
       } else {
         const left = MIN_LIT_MS - (Date.now() - since.current);
         timer.current = setTimeout(() => setLit((s) => (s === slot ? null : s)), Math.max(0, left));

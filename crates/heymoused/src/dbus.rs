@@ -28,7 +28,10 @@
 //! Signals: `DevicesChanged()`, `ConfigChanged()`, `FocusChanged(s, s)`,
 //! `ActiveProfileChanged(s, s)`,
 //! `ButtonPressed(s, q, b)` (device id, control id, pressed) for every
-//! press and release of a diverted button, and for the GNOME extension
+//! press and release of a diverted button, and, for a mouse connected
+//! directly, of left click (0x50), right, middle, back and forward, and
+//! for the time a wheel turns (0xF001 the main wheel, 0xF002 the thumb
+//! wheel; not real control ids), and for the GNOME extension
 //! the action ring signals:
 //! - `ShowRing(as)`: open the ring at the pointer. Eight labels, the first
 //!   for the top slot and then clockwise; an empty label is an empty slot.

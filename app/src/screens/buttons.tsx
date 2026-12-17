@@ -6,7 +6,7 @@ import { ActionPicker } from "@/components/action-picker";
 import { Icon } from "@/components/icon";
 import { MousePicture } from "@/components/mouse-picture";
 import type { Slot } from "@/components/mouse/draw";
-import { CONTROL_SLOTS, SLOT_NAMES, box, modelFor, type Model } from "@/components/mouse/models";
+import { CONTROL_SLOTS, LIGHT_ONLY, SLOT_NAMES, box, modelFor, type Model } from "@/components/mouse/models";
 import { ProfileChips } from "@/components/profile-chips";
 import { ErrorLine, Note, PanelHead, ScopeRow, SidePanel, useEditRunner } from "@/components/side-panel";
 import { backend, type Device, type Edit, type Settings } from "@/lib/backend";
@@ -121,7 +121,7 @@ function usePress(device: string, onPress: (slot: Slot) => void) {
       clearTimeout(timer.current);
       if (e.pressed) {
         setLit(slot);
-        press.current(slot);
+        if (!LIGHT_ONLY.has(e.control)) press.current(slot);
       } else {
         timer.current = setTimeout(() => setLit((s) => (s === slot ? null : s)), 450);
       }

@@ -20,6 +20,7 @@ mod buttons;
 mod conflicts;
 mod link;
 mod mouse_buttons;
+mod pointer;
 mod shared;
 
 use std::path::PathBuf;

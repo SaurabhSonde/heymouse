@@ -86,6 +86,9 @@ pub struct Desktop {
     /// The HeyMouse GNOME Shell extension is installed for this user or
     /// for everyone.
     pub extension_installed: bool,
+    /// GNOME's settings list the extension as turned on. It runs once GNOME
+    /// Shell has loaded it, which on Wayland can take one log out.
+    pub extension_enabled: bool,
     /// Who tells the service the app in front: "gnome-shell", "x11" or
     /// empty.
     pub focus_source: String,
@@ -101,13 +104,13 @@ pub fn parse_gnome_version(out: &str) -> String {
         .to_string()
 }
 
-fn is_gnome() -> bool {
+pub fn is_gnome() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP")
         .map(|d| d.split(':').any(|p| p.eq_ignore_ascii_case("gnome")))
         .unwrap_or(false)
 }
 
-fn extension_installed() -> bool {
+pub fn extension_installed() -> bool {
     let mut dirs = vec![std::path::PathBuf::from(
         "/usr/share/gnome-shell/extensions",
     )];
@@ -136,8 +139,106 @@ pub fn desktop(focus_source: String) -> Desktop {
         session: std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
         gnome,
         extension_installed: extension_installed(),
+        extension_enabled: is_gnome() && extension_enabled(),
         focus_source,
     }
+}
+
+/// Reads a list as `gsettings get` prints it: `['a', 'b']`, or `@as []`
+/// when empty.
+pub fn parse_strv(out: &str) -> Vec<String> {
+    let t = out.trim();
+    let t = t.strip_prefix("@as").unwrap_or(t).trim();
+    let Some(inner) = t.strip_prefix('[').and_then(|t| t.strip_suffix(']')) else {
+        return Vec::new();
+    };
+    inner
+        .split(',')
+        .map(|i| i.trim().trim_matches(|c| c == '\'' || c == '"').to_string())
+        .filter(|i| !i.is_empty())
+        .collect()
+}
+
+/// Writes a list the way `gsettings set` reads it.
+pub fn format_strv(list: &[String]) -> String {
+    let items: Vec<String> = list
+        .iter()
+        .map(|i| format!("'{}'", i.replace('\\', "\\\\").replace('\'', "\\'")))
+        .collect();
+    format!("[{}]", items.join(", "))
+}
+
+/// The two lists after turning the extension on: added to the turned-on
+/// list once, and taken out of the turned-off one. `None` when both are
+/// already right.
+pub fn turn_on(
+    uuid: &str,
+    enabled: &[String],
+    disabled: &[String],
+) -> Option<(Vec<String>, Vec<String>)> {
+    let on = enabled.iter().any(|u| u == uuid);
+    let off = disabled.iter().any(|u| u == uuid);
+    if on && !off {
+        return None;
+    }
+    let mut enabled = enabled.to_vec();
+    if !on {
+        enabled.push(uuid.to_string());
+    }
+    let disabled = disabled.iter().filter(|u| *u != uuid).cloned().collect();
+    Some((enabled, disabled))
+}
+
+const SHELL_SCHEMA: &str = "org.gnome.shell";
+
+fn shell_list(key: &str) -> Result<Vec<String>, String> {
+    let out = Command::new("gsettings")
+        .args(["get", SHELL_SCHEMA, key])
+        .output()
+        .map_err(|_| "gsettings isn't available here.".to_string())?;
+    if !out.status.success() {
+        return Err("GNOME's settings couldn't be read.".into());
+    }
+    Ok(parse_strv(&String::from_utf8_lossy(&out.stdout)))
+}
+
+fn set_shell_list(key: &str, list: &[String]) -> Result<(), String> {
+    let out = Command::new("gsettings")
+        .args(["set", SHELL_SCHEMA, key, &format_strv(list)])
+        .output()
+        .map_err(|_| "gsettings isn't available here.".to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err("GNOME's settings couldn't be changed.".into())
+    }
+}
+
+/// GNOME's settings list the HeyMouse extension as on.
+pub fn extension_enabled() -> bool {
+    let on = shell_list("enabled-extensions").unwrap_or_default();
+    let off = shell_list("disabled-extensions").unwrap_or_default();
+    on.iter().any(|u| u == EXTENSION_UUID) && !off.iter().any(|u| u == EXTENSION_UUID)
+}
+
+/// Turns the HeyMouse extension on in GNOME's settings. This works even
+/// before GNOME Shell has seen the extension: a running shell loads it
+/// straight away when it knows it, and otherwise at the next login.
+/// Nothing else in GNOME's settings changes.
+pub fn enable_extension() -> Result<(), String> {
+    if !is_gnome() {
+        return Err("The extension is only for GNOME.".into());
+    }
+    if !extension_installed() {
+        return Err("The HeyMouse extension isn't installed.".into());
+    }
+    let enabled = shell_list("enabled-extensions")?;
+    let disabled = shell_list("disabled-extensions")?;
+    if let Some((enabled, disabled)) = turn_on(EXTENSION_UUID, &enabled, &disabled) {
+        set_shell_list("enabled-extensions", &enabled)?;
+        set_shell_list("disabled-extensions", &disabled)?;
+    }
+    Ok(())
 }
 
 /// `PRETTY_NAME` from os-release text.
@@ -289,6 +390,39 @@ mod tests {
     }
 
     #[test]
+    fn gsettings_lists() {
+        assert_eq!(parse_strv("@as []\n"), Vec::<String>::new());
+        assert_eq!(parse_strv("[]"), Vec::<String>::new());
+        assert_eq!(
+            parse_strv("['ding@rastersoft.com', 'ubuntu-dock@ubuntu.com']\n"),
+            vec!["ding@rastersoft.com", "ubuntu-dock@ubuntu.com"]
+        );
+        assert_eq!(parse_strv("garbage"), Vec::<String>::new());
+        let list = vec!["a@b".to_string(), "c@d".to_string()];
+        assert_eq!(format_strv(&list), "['a@b', 'c@d']");
+        assert_eq!(parse_strv(&format_strv(&list)), list);
+        assert_eq!(format_strv(&[]), "[]");
+    }
+
+    #[test]
+    fn turning_the_extension_on() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let u = "heymouse@heymouse.app";
+        // Off: added at the end, others kept in order.
+        assert_eq!(
+            turn_on(u, &s(&["ding@rastersoft.com"]), &s(&[])),
+            Some((s(&["ding@rastersoft.com", u]), s(&[])))
+        );
+        // Turned off by hand: taken out of the turned-off list too.
+        assert_eq!(
+            turn_on(u, &s(&[u]), &s(&[u, "x@y"])),
+            Some((s(&[u]), s(&["x@y"])))
+        );
+        // Already on: nothing to change.
+        assert_eq!(turn_on(u, &s(&["a", u]), &s(&["x@y"])), None);
+    }
+
+    #[test]
     fn gnome_and_os_versions() {
         assert_eq!(parse_gnome_version("GNOME Shell 46.0\n"), "46.0");
         assert_eq!(parse_gnome_version("GNOME Shell 50.beta"), "50.beta");
@@ -324,6 +458,7 @@ mod tests {
             session: "wayland".into(),
             gnome: "50.1".into(),
             extension_installed: true,
+            extension_enabled: true,
             focus_source: "gnome-shell".into(),
         };
         let text = report(&ReportInput {

@@ -138,6 +138,8 @@ export type Desktop = {
   /** GNOME's version, or empty off GNOME. */
   gnome: string;
   extensionInstalled: boolean;
+  /** GNOME's settings have the extension turned on. On Wayland it runs from the next login. */
+  extensionEnabled: boolean;
   /** "gnome-shell", "x11" or empty when nobody has reported yet. */
   focusSource: string;
 };
@@ -168,6 +170,8 @@ export interface Backend {
   /** Rejects with a message for people when systemctl refuses. */
   setLoginStart(on: boolean): Promise<LoginStart>;
   desktop(): Promise<Desktop>;
+  /** Turns the HeyMouse GNOME Shell extension on in GNOME's settings. */
+  enableExtension(): Promise<void>;
   /** A made-up sync state to show, for screenshots; empty in the real app. */
   syncPreview(): Promise<string>;
   /** Plain text for a bug report. */
@@ -208,6 +212,7 @@ const app: Backend = {
   loginStart: () => invoke<LoginStart>("login_start"),
   setLoginStart: (on) => invoke<LoginStart>("set_login_start", { on }),
   desktop: () => invoke<Desktop>("desktop_info"),
+  enableExtension: () => invoke<void>("enable_extension"),
   syncPreview: () => invoke<string>("sync_preview"),
   deviceReport: () => invoke<string>("device_report"),
   openPage: (which) => invoke<void>("open_page", { which }),
@@ -342,6 +347,9 @@ let demoLogin: LoginStart = { available: true, enabled: true };
 function demo(): Backend {
   const which = new URLSearchParams(location.search).get("demo") ?? "connected";
   const running = which !== "noservice";
+  // ?ext=off or ?ext=pending shows the extension turned off, or turned on
+  // and waiting for a log out.
+  let demoExt = new URLSearchParams(location.search).get("ext") ?? "on";
   const snap: Snapshot = {
     running,
     version: running ? "0.1.0" : "",
@@ -376,8 +384,12 @@ function demo(): Backend {
       session: "wayland",
       gnome: "50.1",
       extensionInstalled: true,
-      focusSource: running ? "gnome-shell" : "",
+      extensionEnabled: demoExt !== "off",
+      focusSource: running && demoExt === "on" ? "gnome-shell" : "",
     }),
+    enableExtension: async () => {
+      if (demoExt === "off") demoExt = "pending";
+    },
     syncPreview: async () => new URLSearchParams(location.search).get("sync") ?? "",
     deviceReport: async () =>
       [
