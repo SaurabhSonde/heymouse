@@ -22,11 +22,13 @@ fn usage() {
     eprintln!(
         "             divert the extra buttons for s seconds (default 30) and print presses;"
     );
-    eprintln!("             with --map, also do ACTION when BUTTON is pressed");
+    eprintln!("             with --map, also do ACTION when BUTTON is pressed;");
+    eprintln!("             with --gestures, hold the gesture button and move: tap or swipe");
     eprintln!("  try ACTION do one action through the virtual keyboard and mouse");
     eprintln!("  --version  print the version");
     eprintln!();
-    eprintln!("buttons: back, forward, gesture, middle, smartshift, or a control id like 0x53");
+    eprintln!("buttons: back, forward, gesture, middle, smartshift, or a control id like 0x53;");
+    eprintln!("         gesture-tap, gesture-up, gesture-down, gesture-left, gesture-right");
     eprintln!("actions: key:Ctrl+Shift+T  click:back  scroll:down  scroll:up:3  media:play-pause");
     eprintln!("         run:COMMAND  profile:NAME  ring  none");
 }
@@ -41,7 +43,7 @@ fn main() -> ExitCode {
         "list" => list::run(),
         "dump" => list::dump(),
         "watch" => match parse_watch_args(std::env::args().skip(2)) {
-            Ok((seconds, maps)) => watch_cmd(seconds, maps),
+            Ok(plan) => watch_cmd(plan),
             Err(e) => {
                 eprintln!("{e}");
                 usage();
@@ -89,13 +91,40 @@ fn parse_button(name: &str) -> Result<u16, String> {
     Ok(cid)
 }
 
-type Maps = Vec<(u16, Action)>;
+/// The gesture button's id.
+pub(crate) const GESTURE_CID: u16 = 0x00C3;
 
-fn parse_watch_args(args: impl Iterator<Item = String>) -> Result<(u64, Maps), String> {
+/// What `heymouse-cli watch` was asked to do.
+#[derive(Debug, Default)]
+pub struct WatchPlan {
+    pub seconds: u64,
+    /// Buttons that do an action when pressed.
+    pub maps: Vec<(u16, Action)>,
+    /// When set, the gesture button does gestures instead.
+    pub gestures: Option<GestureActions>,
+}
+
+fn gesture_name(name: &str) -> Option<Gesture> {
+    Some(match name.trim().to_ascii_lowercase().as_str() {
+        "gesture-tap" => Gesture::Tap,
+        "gesture-up" => Gesture::Swipe(SwipeDirection::Up),
+        "gesture-down" => Gesture::Swipe(SwipeDirection::Down),
+        "gesture-left" => Gesture::Swipe(SwipeDirection::Left),
+        "gesture-right" => Gesture::Swipe(SwipeDirection::Right),
+        _ => return None,
+    })
+}
+
+fn parse_watch_args(args: impl Iterator<Item = String>) -> Result<WatchPlan, String> {
     let mut seconds = 30;
     let mut maps = Vec::new();
+    let mut gestures: Option<GestureActions> = None;
     let mut args = args.peekable();
     while let Some(arg) = args.next() {
+        if arg == "--gestures" {
+            gestures.get_or_insert_with(GestureActions::default);
+            continue;
+        }
         let spec = if arg == "--map" {
             args.next().ok_or("--map needs BUTTON=ACTION after it")?
         } else if let Some(rest) = arg.strip_prefix("--map=") {
@@ -109,22 +138,37 @@ fn parse_watch_args(args: impl Iterator<Item = String>) -> Result<(u64, Maps), S
         let (button, action) = spec
             .split_once('=')
             .ok_or_else(|| format!("\"{spec}\" should look like back=key:Ctrl+Z"))?;
-        let cid = parse_button(button)?;
         let action: Action = action.parse().map_err(|e| format!("{button}: {e}"))?;
+        if let Some(g) = gesture_name(button) {
+            gestures
+                .get_or_insert_with(GestureActions::default)
+                .set(g, action);
+            continue;
+        }
+        let cid = parse_button(button)?;
         maps.retain(|(c, _)| *c != cid);
         maps.push((cid, action));
     }
-    Ok((seconds, maps))
+    if gestures.is_some() && maps.iter().any(|(c, _)| *c == GESTURE_CID) {
+        return Err(
+            "the gesture button can do gestures or one action, not both; drop --map gesture=... or the gesture maps".into(),
+        );
+    }
+    Ok(WatchPlan {
+        seconds,
+        maps,
+        gestures,
+    })
 }
 
-use heymouse_actions::Action;
+use heymouse_actions::{Action, Gesture, GestureActions, SwipeDirection};
 
 #[cfg(target_os = "linux")]
 mod watch;
 
 #[cfg(target_os = "linux")]
-fn watch_cmd(seconds: u64, maps: Maps) -> ExitCode {
-    watch::run(seconds, maps)
+fn watch_cmd(plan: WatchPlan) -> ExitCode {
+    watch::run(plan)
 }
 
 #[cfg(target_os = "linux")]
@@ -133,7 +177,7 @@ fn try_cmd(action: &Action) -> ExitCode {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn watch_cmd(_seconds: u64, _maps: Maps) -> ExitCode {
+fn watch_cmd(_plan: WatchPlan) -> ExitCode {
     eprintln!("heymouse-cli watch only works on Linux");
     ExitCode::FAILURE
 }
@@ -148,8 +192,29 @@ fn try_cmd(_action: &Action) -> ExitCode {
 mod tests {
     use super::*;
 
-    fn args(s: &str) -> Result<(u64, Maps), String> {
+    fn args(s: &str) -> Result<(u64, Vec<(u16, Action)>), String> {
+        parse_watch_args(s.split_whitespace().map(String::from)).map(|p| (p.seconds, p.maps))
+    }
+
+    fn plan(s: &str) -> Result<WatchPlan, String> {
         parse_watch_args(s.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn gesture_args() {
+        assert!(plan("").unwrap().gestures.is_none());
+        assert_eq!(
+            plan("--gestures").unwrap().gestures,
+            Some(GestureActions::default())
+        );
+        let g = plan("--map gesture-left=media:previous")
+            .unwrap()
+            .gestures
+            .unwrap();
+        assert_eq!(g.left.to_string(), "media:previous");
+        assert_eq!(g.tap, GestureActions::default().tap);
+        assert!(plan("--gestures --map gesture=none").is_err());
+        assert!(plan("--map gesture-sideways=none").is_err());
     }
 
     #[test]

@@ -14,7 +14,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use heymouse_actions::{spawn_command, Action, Effect, Runner, UinputSink};
 use hidpp::discovery;
 use hidpp::feature_ids::REPROG_CONTROLS_V4;
 use hidpp::features::reprog_controls::{
@@ -24,7 +23,12 @@ use hidpp::hidraw::Hidraw;
 use hidpp::probe::probe_slot;
 use hidpp::{Device, Report, Transport};
 
-use crate::Maps;
+use heymouse_actions::{
+    spawn_command, Action, Effect, Gesture, GestureActions, GestureSettings, GestureTracker,
+    Runner, SwipeDirection, UinputSink,
+};
+
+use crate::{WatchPlan, GESTURE_CID};
 
 const CLICKS: [u16; 3] = [0x0050, 0x0051, 0x0052];
 
@@ -82,7 +86,12 @@ fn handle_effect(effect: Option<Effect>) {
     }
 }
 
-pub fn run(seconds: u64, maps: Maps) -> ExitCode {
+pub fn run(plan: WatchPlan) -> ExitCode {
+    let WatchPlan {
+        seconds,
+        maps,
+        gestures,
+    } = plan;
     let stop = Arc::new(AtomicBool::new(false));
     {
         let stop = stop.clone();
@@ -120,7 +129,7 @@ pub fn run(seconds: u64, maps: Maps) -> ExitCode {
                 node.dev_path.display()
             );
             let mut dev = Device::new(&mut hidraw, index).with_long_only(node.long_only());
-            let runner = if maps.is_empty() {
+            let runner = if maps.is_empty() && gestures.is_none() {
                 None
             } else {
                 match open_sink() {
@@ -128,7 +137,26 @@ pub fn run(seconds: u64, maps: Maps) -> ExitCode {
                     None => return ExitCode::FAILURE,
                 }
             };
-            return watch(&mut dev, Duration::from_secs(seconds), &stop, &maps, runner);
+            if let Some(g) = &gestures {
+                println!("Gesture button: hold it and move, or tap it.");
+                for (name, gesture) in [
+                    ("tap", Gesture::Tap),
+                    ("up", Gesture::Swipe(SwipeDirection::Up)),
+                    ("down", Gesture::Swipe(SwipeDirection::Down)),
+                    ("left", Gesture::Swipe(SwipeDirection::Left)),
+                    ("right", Gesture::Swipe(SwipeDirection::Right)),
+                ] {
+                    println!("  {name:<5} -> {}", g.for_gesture(gesture));
+                }
+            }
+            return watch(
+                &mut dev,
+                Duration::from_secs(seconds),
+                &stop,
+                &maps,
+                gestures.as_ref(),
+                runner,
+            );
         }
     }
     println!("No mouse found. Run `heymouse-cli list` to check.");
@@ -146,9 +174,23 @@ fn watch<T: Transport>(
     dev: &mut Device<T>,
     limit: Duration,
     stop: &AtomicBool,
-    maps: &Maps,
+    maps: &[(u16, Action)],
+    gestures: Option<&GestureActions>,
     mut runner: Option<Runner<UinputSink>>,
 ) -> ExitCode {
+    let mut gesture = GestureTracker::new(GestureSettings::default());
+    // Does what a finished gesture is mapped to.
+    let perform = |g: Gesture, runner: &mut Option<Runner<UinputSink>>| {
+        let (Some(actions), Some(r)) = (gestures, runner.as_mut()) else {
+            return;
+        };
+        let action = actions.for_gesture(g);
+        println!("gesture  {g:?}  -> {action}");
+        match r.tap(action) {
+            Ok(effect) => handle_effect(effect),
+            Err(e) => eprintln!("  could not send it: {e}"),
+        }
+    };
     let feature_index = match dev.feature(REPROG_CONTROLS_V4) {
         Ok(Some(info)) => info.index,
         Ok(None) => {
@@ -224,6 +266,14 @@ fn watch<T: Transport>(
                 Some(ControlEvent::Held(snapshot)) => {
                     for edge in tracker.update(snapshot) {
                         match edge {
+                            ButtonEdge::Pressed(c) if c == GESTURE_CID && gestures.is_some() => {
+                                gesture.press();
+                            }
+                            ButtonEdge::Released(c) if c == GESTURE_CID && gestures.is_some() => {
+                                if let Some(g) = gesture.release() {
+                                    perform(g, &mut runner);
+                                }
+                            }
                             ButtonEdge::Pressed(c) => {
                                 moved = (0, 0);
                                 let action = maps.iter().find(|(m, _)| *m == c).map(|(_, a)| a);
@@ -255,6 +305,9 @@ fn watch<T: Transport>(
                     }
                 }
                 Some(ControlEvent::RawXy { dx, dy }) => {
+                    if let Some(g) = gesture.motion(dx, dy) {
+                        perform(g, &mut runner);
+                    }
                     moved.0 += i32::from(dx);
                     moved.1 += i32::from(dy);
                 }
@@ -263,6 +316,7 @@ fn watch<T: Transport>(
         }
     }
 
+    gesture.cancel();
     if let Some(r) = runner.as_mut() {
         if let Err(e) = r.release_all() {
             eprintln!("could not release held keys: {e}");

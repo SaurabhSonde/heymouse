@@ -14,6 +14,8 @@
 //! - [`UinputSink`] (Linux only) is the real sink: a virtual keyboard and
 //!   mouse made through `/dev/uinput`. Because it works below X11 and
 //!   Wayland, the events reach every app on both.
+//! - [`GestureTracker`] turns movement while the gesture button is held into
+//!   a tap or a swipe, and [`GestureActions`] says what each one does.
 //!
 //! Key codes are physical key positions (Linux `KEY_*` codes), the same as a
 //! real keyboard sends. On a non-QWERTY layout `Ctrl+Z` therefore presses
@@ -22,6 +24,7 @@
 
 mod action;
 mod command;
+mod gesture;
 pub mod keys;
 mod output;
 mod runner;
@@ -31,6 +34,7 @@ mod uinput;
 
 pub use action::{Action, MediaKey, MouseButton, ParseActionError, ScrollDirection};
 pub use command::spawn_command;
+pub use gesture::{Gesture, GestureActions, GestureSettings, GestureTracker, SwipeDirection};
 pub use keys::Key;
 pub use output::{EventKind, InputSink, RawEvent, RecordingSink};
 pub use runner::{Effect, Runner};
