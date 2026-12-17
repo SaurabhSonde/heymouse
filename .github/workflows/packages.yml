@@ -81,9 +81,10 @@ jobs:
       - name: Install
         run: |
           # A stand-in gnome-shell, so the install picks the extension format
-          # for this release without pulling in the whole desktop.
-          printf '#!/bin/sh\necho "GNOME Shell ${{ matrix.gnome }}"\n' > /usr/local/bin/gnome-shell
-          chmod +x /usr/local/bin/gnome-shell
+          # for this release without pulling in the whole desktop. It goes in
+          # /usr/bin: apt runs install scripts with /usr/local/bin left out.
+          printf '#!/bin/sh\necho "GNOME Shell ${{ matrix.gnome }}"\n' > /usr/bin/gnome-shell
+          chmod +x /usr/bin/gnome-shell
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q ./*.deb
       - name: Check what landed
