@@ -2,6 +2,8 @@
 //!
 //! - `heymouse-cli list`: every Logitech mouse HeyMouse can see, with its
 //!   name, connection and battery. Read only.
+//! - `heymouse-cli dump`: every HID++ feature and every button of each mouse,
+//!   for confirming feature IDs and reporting new mice. Read only.
 
 use std::process::ExitCode;
 
@@ -10,6 +12,7 @@ fn usage() {
     eprintln!();
     eprintln!("commands:");
     eprintln!("  list       show every Logitech mouse HeyMouse can see (read only)");
+    eprintln!("  dump       print every feature and button of each mouse (read only)");
     eprintln!("  --version  print the version");
 }
 
@@ -21,6 +24,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         "list" => list::run(),
+        "dump" => list::dump(),
         _ => {
             usage();
             ExitCode::from(2)
@@ -34,9 +38,11 @@ mod list {
     use std::process::ExitCode;
 
     use hidpp::discovery::{self, Bus, HidppNode};
+    use hidpp::feature_ids;
+    use hidpp::features::reprog_controls::control_name;
     use hidpp::hidraw::Hidraw;
     use hidpp::probe::{probe_slot, DeviceSummary};
-    use hidpp::{BatteryLevel, Charging};
+    use hidpp::{BatteryLevel, Charging, Device};
 
     pub fn run() -> ExitCode {
         let nodes = match discovery::scan() {
@@ -92,6 +98,125 @@ mod list {
             ExitCode::FAILURE
         } else {
             ExitCode::SUCCESS
+        }
+    }
+
+    /// Prints every feature and control of every mouse found. Read only:
+    /// uses Root, FeatureSet and the read functions of 0x1B04, nothing else.
+    pub fn dump() -> ExitCode {
+        let nodes = match discovery::scan() {
+            Ok(n) => n,
+            Err(e) => {
+                eprintln!("could not read /sys/class/hidraw: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        if nodes.is_empty() {
+            println!("No Logitech HID++ devices found.");
+            return ExitCode::SUCCESS;
+        }
+        println!("heymouse-cli {} feature dump", env!("CARGO_PKG_VERSION"));
+        let mut failed = false;
+        for node in &nodes {
+            println!();
+            print_node(node);
+            let mut hidraw = match Hidraw::open(&node.dev_path) {
+                Ok(h) => h,
+                Err(e) => {
+                    println!("  can't open {}: {e}", node.dev_path.display());
+                    failed = true;
+                    continue;
+                }
+            };
+            for index in node.device_indexes() {
+                let summary = match probe_slot(&mut hidraw, index, node.long_only()) {
+                    Ok(Some(s)) => s,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        println!("  slot {index}: error: {e}");
+                        continue;
+                    }
+                };
+                println!();
+                print_device(&summary, node.receiver.is_some());
+                if !summary.protocol.has_features() {
+                    println!("    HID++ 1.0 device: no feature list");
+                    continue;
+                }
+                let mut dev = Device::new(&mut hidraw, index).with_long_only(node.long_only());
+                dump_device(&mut dev);
+            }
+        }
+        if failed {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        }
+    }
+
+    fn dump_device<T: hidpp::Transport>(dev: &mut Device<T>) {
+        let features = match dev.enumerate_features() {
+            Ok(f) => f,
+            Err(e) => {
+                println!("    could not list features: {e}");
+                return;
+            }
+        };
+        println!("    features ({}):", features.len());
+        println!("      idx  id      ver  flags  name");
+        for f in &features {
+            let mut flags = String::new();
+            for (on, c) in [
+                (f.flags.obsolete(), 'o'),
+                (f.flags.hidden(), 'h'),
+                (f.flags.engineering(), 'e'),
+            ] {
+                flags.push(if on { c } else { '-' });
+            }
+            let name = feature_ids::name(f.id).unwrap_or("");
+            let note = if feature_ids::is_forbidden(f.id) {
+                "  (never used by HeyMouse)"
+            } else {
+                ""
+            };
+            println!(
+                "      {:>3}  {:#06x}  {:>3}  {flags:<5}  {name}{note}",
+                f.index, f.id, f.version
+            );
+        }
+
+        if !features
+            .iter()
+            .any(|f| f.id == feature_ids::REPROG_CONTROLS_V4)
+        {
+            return;
+        }
+        let controls = match dev.controls() {
+            Ok(c) => c,
+            Err(e) => {
+                println!("    could not list controls: {e}");
+                return;
+            }
+        };
+        println!("    controls ({}):", controls.len());
+        println!("      cid     task    pos  grp  divert  rawxy  now    name");
+        for c in &controls {
+            let now = match dev.control_reporting(c.cid) {
+                Ok(r) if r.persistently_diverted() => "PERSIST",
+                Ok(r) if r.diverted() => "divert",
+                Ok(_) => "normal",
+                Err(_) => "?",
+            };
+            println!(
+                "      {:#06x}  {:#06x}  {:>3}  {:>3}  {:<6}  {:<5}  {now:<6} {}",
+                c.cid,
+                c.task_id,
+                c.position,
+                c.group,
+                if c.flags.divertable() { "yes" } else { "no" },
+                if c.flags.raw_xy() { "yes" } else { "no" },
+                control_name(c.cid).unwrap_or("")
+            );
         }
     }
 
@@ -152,6 +277,11 @@ mod list {
 
     pub fn run() -> ExitCode {
         eprintln!("heymouse-cli list only works on Linux");
+        ExitCode::FAILURE
+    }
+
+    pub fn dump() -> ExitCode {
+        eprintln!("heymouse-cli dump only works on Linux");
         ExitCode::FAILURE
     }
 }
