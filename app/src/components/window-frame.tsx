@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import type { ResizeDirection } from "@tauri-apps/api/window";
 import { cn } from "@/lib/utils";
-import { startResize, useMaximized } from "@/lib/window";
+import { type ResizeDirection, startResize, useMaximized } from "@/lib/window";
 
 // Invisible strips along the edges and corners that resize the window,
 // since it has no system frame of its own.

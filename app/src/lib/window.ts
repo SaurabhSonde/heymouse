@@ -1,7 +1,10 @@
 // The window's own controls. The app draws its own title bar so the window
 // can have the design's rounded corners; in a browser these do nothing.
 import { useEffect, useState } from "react";
-import { getCurrentWindow, type ResizeDirection } from "@tauri-apps/api/window";
+import { getCurrentWindow, type Window } from "@tauri-apps/api/window";
+
+/** Tauri keeps this type private, so take it from the method that uses it. */
+export type ResizeDirection = Parameters<Window["startResizeDragging"]>[0];
 import { inApp } from "./backend";
 
 const win = () => getCurrentWindow();
