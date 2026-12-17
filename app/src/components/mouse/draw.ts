@@ -290,6 +290,23 @@ const MX4_BUTTON_EDGE = "M157,216C214,208 300,200 384,198";
 const MX4_LEFT = "M176,34C205,30 240,30 265,31L265,206C228,208 192,212 157,216C156,160 156,100 158,58C158,46 164,38 176,34Z";
 const MX4_RIGHT = "M265,31C300,32 336,42 358,54C374,63 384,76 386,94C389,130 384,170 384,198C344,199 304,201 265,206Z";
 
+// The Actions Ring mark on the MX Master 4's thumb panel: a circle of small
+// raised dots, wide enough to show around the number that sits in it.
+const RING_MARK = { x: 82, y: 292, r: 21, dots: 14 };
+
+function ringMark(p: Palette, dark: boolean): string {
+  const { x, y, r, dots } = RING_MARK;
+  let out = `<circle cx="${x}" cy="${y}" r="${r + 5}" fill="${p.restHi}" fill-opacity=".35"/>`;
+  for (let i = 0; i < dots; i++) {
+    const a = (i / dots) * Math.PI * 2;
+    const cx = (x + r * Math.cos(a)).toFixed(2);
+    const cy = (y + r * Math.sin(a)).toFixed(2);
+    out += `<circle cx="${cx}" cy="${cy}" r="2.1" fill="${p.ink}" fill-opacity="${dark ? 0.7 : 0.4}"/>`;
+    out += `<circle cx="${cx}" cy="${cy}" r="1" fill="${p.gloss}" fill-opacity="${p.glossOpacity}" transform="translate(-.6 -.6)"/>`;
+  }
+  return out;
+}
+
 export const MX4_VIEWBOX = "0 14 412 550";
 
 /** MX Master 4, from above and a little from the thumb side. */
@@ -329,8 +346,8 @@ export function mxMaster4({ tone, lit, id }: DrawOptions): string {
     `</g>`;
 
   const panelShape = `<path d="${MX4_PANEL}" fill="url(#${id}-pad)" ${L}/>`;
-  // Fine rings of dimples spread from under the thumb, and the ring mark
-  // that opens the Actions Ring.
+  // Fine rings of dimples spread from under the thumb, and the ring of
+  // dots that marks where a press opens the Actions Ring.
   let rings = "";
   for (let r = 18; r <= 200; r += 9)
     rings += `<circle cx="104" cy="262" r="${r}" fill="none" stroke="${p.ink}" stroke-opacity="${dark ? 0.5 : 0.16}" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="0.1 ${(4.2 + r * 0.012).toFixed(2)}"/>`;
@@ -340,8 +357,7 @@ export function mxMaster4({ tone, lit, id }: DrawOptions): string {
     rings +
     `<path d="${MX4_PANEL}" fill="none" stroke="${p.gloss}" stroke-opacity="${p.glossOpacity * 0.7}" stroke-width="1.4" transform="translate(-1.5 1.5)"/>` +
     `</g>` +
-    `<circle cx="92" cy="284" r="9" fill="${p.restHi}" fill-opacity=".5"/>` +
-    `<circle cx="92" cy="284" r="6.5" fill="none" stroke="${p.ink}" stroke-opacity="${dark ? 0.75 : 0.42}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="1.6 2.48"/>`;
+    ringMark(p, dark);
   const panel = control("haptic-panel", lit, panelShape, panelDetail);
 
   // The thumb side, in shade, with its crease catching the light.

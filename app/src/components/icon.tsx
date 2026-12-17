@@ -8,7 +8,8 @@ const paths = {
   bolt: `<rect x="7" y="3.5" width="10" height="11" rx="2.5"/><path d="M9.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h2a1.5 1.5 0 0 0 1.5-1.5v-4"/><path d="M10.5 7.5h3"/>`,
   mouse: `<rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 7v3"/>`,
   buttons: `<path d="M9.5 9.5l9 3.6-3.7 1.6-1.6 3.7z"/><path d="M5 3.5v3M3.5 5h3M5.8 10.6L4.5 12M10.6 5.8L12 4.5"/>`,
-  ring: `<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3.5v4M12 16.5v4M3.5 12h4M16.5 12h4"/>`,
+  // A circle of dots, like the Actions Ring mark on the MX Master 4.
+  ring: `<circle cx="20.00" cy="12.00" r=".5"/><circle cx="18.47" cy="16.70" r=".5"/><circle cx="14.47" cy="19.61" r=".5"/><circle cx="9.53" cy="19.61" r=".5"/><circle cx="5.53" cy="16.70" r=".5"/><circle cx="4.00" cy="12.00" r=".5"/><circle cx="5.53" cy="7.30" r=".5"/><circle cx="9.53" cy="4.39" r=".5"/><circle cx="14.47" cy="4.39" r=".5"/><circle cx="18.47" cy="7.30" r=".5"/><circle cx="12" cy="12" r="2.5"/>`,
   scroll: `<path d="M12 3.5v17M8.5 7L12 3.5 15.5 7M8.5 17l3.5 3.5 3.5-3.5"/>`,
   haptics: `<path d="M3 12h3l2-5 3 10 3-8 2 3h5"/>`,
   apps: `<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>`,

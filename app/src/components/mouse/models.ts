@@ -66,8 +66,8 @@ const MODELS: Record<Model["key"], Model> = {
     viewBox: MX4_VIEWBOX,
     draw: mxMaster4,
     // Numbered top first, then down the thumb side from front to back, the
-    // way the Buttons screen lists them. The haptic panel's number sits on
-    // its ring mark, just below the gesture button, where the thumb presses.
+    // way the Buttons screen lists them. The haptic panel's number sits in
+    // its ring of dots (RING_MARK in draw.ts), below the gesture button.
     controls: [
       { slot: "right", x: 340, y: 166 },
       { slot: "middle", x: 265, y: 142 },
@@ -76,7 +76,7 @@ const MODELS: Record<Model["key"], Model> = {
       { slot: "thumb-wheel", x: 164, y: 262 },
       { slot: "forward", x: 122, y: 284 },
       { slot: "back", x: 130, y: 330 },
-      { slot: "haptic-panel", x: 86, y: 300 },
+      { slot: "haptic-panel", x: 82, y: 292 },
     ],
     left: { x: 206, y: 128 },
     haptic: true,
