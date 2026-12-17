@@ -1,0 +1,27 @@
+name: Feature request
+description: An idea that would make HeyMouse better.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The task or problem, in your own words, before any solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could HeyMouse help?
+      description: How you picture it working. Screenshots or sketches are welcome.
+  - type: input
+    id: mouse
+    attributes:
+      label: Mouse
+      description: If the idea is about one mouse.
+      placeholder: MX Master 4
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: Other apps that do this, or workarounds you use today.
