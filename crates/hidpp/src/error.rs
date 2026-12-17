@@ -98,6 +98,9 @@ pub enum Error {
     Hidpp10(Hidpp10ErrorCode),
     /// The device does not have the feature this call needs.
     FeatureNotSupported(u16),
+    /// The mouse says this control cannot be diverted, so it cannot be
+    /// remapped. Nothing was sent.
+    NotDivertable(u16),
     /// The reply was shorter or stranger than the protocol allows.
     UnexpectedReply(&'static str),
 }
@@ -111,6 +114,7 @@ impl fmt::Display for Error {
             Error::Hidpp20(code) => write!(f, "HID++ 2.0 error: {code:?}"),
             Error::Hidpp10(code) => write!(f, "HID++ 1.0 error: {code:?}"),
             Error::FeatureNotSupported(id) => write!(f, "feature {id:#06x} is not supported"),
+            Error::NotDivertable(cid) => write!(f, "control {cid:#06x} cannot be remapped"),
             Error::UnexpectedReply(why) => write!(f, "unexpected reply: {why}"),
         }
     }

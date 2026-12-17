@@ -4,6 +4,8 @@
 //!   name, connection and battery. Read only.
 //! - `heymouse-cli dump`: every HID++ feature and every button of each mouse,
 //!   for confirming feature IDs and reporting new mice. Read only.
+//! - `heymouse-cli watch`: divert the extra buttons for a while and print
+//!   presses and gesture movement. Gives the buttons back when it stops.
 
 use std::process::ExitCode;
 
@@ -13,6 +15,7 @@ fn usage() {
     eprintln!("commands:");
     eprintln!("  list       show every Logitech mouse HeyMouse can see (read only)");
     eprintln!("  dump       print every feature and button of each mouse (read only)");
+    eprintln!("  watch [s]  divert the extra buttons for s seconds (default 30) and print presses");
     eprintln!("  --version  print the version");
 }
 
@@ -25,11 +28,32 @@ fn main() -> ExitCode {
         }
         "list" => list::run(),
         "dump" => list::dump(),
+        "watch" => {
+            let seconds = std::env::args()
+                .nth(2)
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(30);
+            watch_cmd(seconds)
+        }
         _ => {
             usage();
             ExitCode::from(2)
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+mod watch;
+
+#[cfg(target_os = "linux")]
+fn watch_cmd(seconds: u64) -> ExitCode {
+    watch::run(seconds)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn watch_cmd(_seconds: u64) -> ExitCode {
+    eprintln!("heymouse-cli watch only works on Linux");
+    ExitCode::FAILURE
 }
 
 #[cfg(target_os = "linux")]
