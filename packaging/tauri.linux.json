@@ -23,7 +23,8 @@
           "/usr/lib/udev/rules.d/70-heymouse.rules": "../../packaging/udev/70-heymouse.rules",
           "/usr/lib/modules-load.d/heymouse.conf": "../../packaging/modules-load/heymouse.conf",
           "/usr/lib/heymouse/setup-extension": "../../packaging/linux/setup-extension",
-          "/usr/share/heymouse/gnome-extension": "../../target/package-stage/gnome-extension"
+          "/usr/share/heymouse/gnome-extension": "../../target/package-stage/gnome-extension",
+          "/usr/share/icons/hicolor/scalable/apps/heymouse.svg": "../../app/src-tauri/icons/heymouse.svg"
         },
         "postInstallScript": "../../packaging/linux/postinst.sh",
         "preRemoveScript": "../../packaging/linux/prerm.sh",
@@ -42,7 +43,8 @@
           "/usr/lib/udev/rules.d/70-heymouse.rules": "../../packaging/udev/70-heymouse.rules",
           "/usr/lib/modules-load.d/heymouse.conf": "../../packaging/modules-load/heymouse.conf",
           "/usr/lib/heymouse/setup-extension": "../../packaging/linux/setup-extension",
-          "/usr/share/heymouse/gnome-extension": "../../target/package-stage/gnome-extension"
+          "/usr/share/heymouse/gnome-extension": "../../target/package-stage/gnome-extension",
+          "/usr/share/icons/hicolor/scalable/apps/heymouse.svg": "../../app/src-tauri/icons/heymouse.svg"
         },
         "postInstallScript": "../../packaging/linux/postinst.sh",
         "preRemoveScript": "../../packaging/linux/prerm.sh",

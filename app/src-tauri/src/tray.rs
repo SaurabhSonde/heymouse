@@ -5,6 +5,7 @@
 //! turns on by default. It needs the Ayatana AppIndicator library; without
 //! it HeyMouse simply runs without an icon.
 
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
@@ -13,6 +14,8 @@ use zbus::Connection;
 use crate::service::Snapshot;
 
 const ID: &str = "main";
+/// Rendered by app/scripts/render-icons.sh from icons/heymouse-small.svg.
+const TRAY_ICON: &[u8] = include_bytes!("../icons/tray.png");
 
 /// The two lines that change, kept to update them in place.
 struct Lines {
@@ -93,8 +96,16 @@ pub fn create(app: &AppHandle, visible: bool) -> tauri::Result<()> {
             "quit" => app.exit(0),
             _ => {}
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+    // The small drawing, with one bold motion line, stays sharp at top bar
+    // size; the full icon's two thin lines blur together there.
+    match Image::from_bytes(TRAY_ICON) {
+        Ok(icon) => builder = builder.icon(icon),
+        Err(e) => {
+            eprintln!("heymouse-app: top bar icon unreadable, using the app icon: {e}");
+            if let Some(icon) = app.default_window_icon() {
+                builder = builder.icon(icon.clone());
+            }
+        }
     }
     let tray = builder.build(app)?;
     tray.set_visible(visible)?;
