@@ -121,13 +121,16 @@ export function ErrorLine({ error }: { error: string | null }) {
 export function useEditRunner(onEdit: (e: Edit) => Promise<void>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = async (e: Edit) => {
+  /** Resolves true once the change went through. */
+  const run = async (e: Edit): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       await onEdit(e);
+      return true;
     } catch (err) {
       setError(String(err));
+      return false;
     } finally {
       setBusy(false);
     }

@@ -100,7 +100,20 @@ export type Edit =
   | { kind: "gesture"; profile: string; slot: string; binding: string | null }
   | { kind: "ring"; profile: string; slot: string; binding: string | null }
   /** One setting that holds for every app, by its path in the file, like `haptics.events.ring.on`. */
-  | { kind: "setting"; path: string; value: string | number | boolean };
+  | { kind: "setting"; path: string; value: string | number | boolean }
+  /** A new app profile, falling back to All apps. Starts with HeyMouse's preset for the app, if it has one. */
+  | { kind: "addProfile"; name: string; match: string }
+  /** Removes a profile; profiles that fell back to it fall back to its parent. */
+  | { kind: "removeProfile"; profile: string };
+
+/** An app used on this computer lately that has no profile yet. */
+export type RecentApp = {
+  /** The app id or window class the profile will match. */
+  id: string;
+  name: string;
+  /** The preset the new profile starts with, if HeyMouse has one. */
+  preset: string | null;
+};
 
 export interface Backend {
   snapshot(): Promise<Snapshot>;
@@ -113,6 +126,8 @@ export interface Backend {
   edit(edit: Edit): Promise<Settings>;
   openBluetoothSettings(): Promise<void>;
   playHaptic(pattern: HapticPattern): Promise<void>;
+  /** Apps used lately that have no profile yet, newest first. */
+  recentApps(): Promise<RecentApp[]>;
   /** Calls back whenever the snapshot may have changed. Returns an unsubscribe. */
   onChanged(cb: () => void): () => void;
   onButton(cb: (e: ButtonEvent) => void): () => void;
@@ -139,6 +154,7 @@ const app: Backend = {
   edit: (edit) => invoke<Settings>("edit", { edit }),
   openBluetoothSettings: () => invoke<void>("open_bluetooth_settings"),
   playHaptic: (pattern) => invoke<void>("play_haptic", { pattern }),
+  recentApps: () => invoke<RecentApp[]>("recent_apps"),
   onChanged: (cb) => subscribe<string>("heymouse://changed", () => cb()),
   onButton: (cb) => subscribe<ButtonEvent>("heymouse://button", cb),
 };
@@ -165,12 +181,33 @@ const demoSummary: Summary = {
   ],
 };
 
+let demoRecent: RecentApp[] = [
+  { id: "org.gnome.Ptyxis", name: "Terminal", preset: "Terminal" },
+  { id: "slack", name: "Slack", preset: "Slack" },
+  { id: "md.obsidian.Obsidian", name: "Obsidian", preset: null },
+];
+
 // Made by `cargo run --example demo_settings` in src-tauri.
 let demoSettings = demoSettingsJson as unknown as Settings;
 
 /** Roughly what the service does with an edit, for working on the design in a browser. */
 function demoEdit(s: Settings, e: Edit): Settings {
   const next: Settings = structuredClone(s);
+  if (e.kind === "addProfile") {
+    const base = e.match.split(".").pop()!.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "app";
+    let id = base;
+    for (let n = 2; next.config.profiles[id]; n++) id = `${base}-${n}`;
+    next.config.profiles[id] = { name: e.name, kind: "app", match: e.match };
+    demoRecent = demoRecent.filter((a) => a.id !== e.match);
+    return next;
+  }
+  if (e.kind === "removeProfile") {
+    const gone = next.config.profiles[e.profile];
+    if (!gone || e.profile === "all") throw new Error("All apps can't be removed");
+    for (const p of Object.values(next.config.profiles)) if (p.parent === e.profile) p.parent = gone.parent;
+    delete next.config.profiles[e.profile];
+    return next;
+  }
   if (e.kind === "setting") {
     const keys = e.path.split(".");
     const last = keys.pop()!;
@@ -211,6 +248,7 @@ function demo(): Backend {
     },
     openBluetoothSettings: async () => {},
     playHaptic: async () => {},
+    recentApps: async () => (running ? demoRecent : []),
     onChanged: () => () => {},
     onButton: () => () => {},
   };

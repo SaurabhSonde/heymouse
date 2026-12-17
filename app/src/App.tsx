@@ -14,6 +14,7 @@ import { Buttons } from "@/screens/buttons";
 import { Ring } from "@/screens/ring";
 import { Scroll } from "@/screens/scroll";
 import { Haptics } from "@/screens/haptics";
+import { Apps } from "@/screens/apps";
 import { Overview } from "@/screens/overview";
 
 const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [], activeProfile: "" };
@@ -88,6 +89,7 @@ export default function App() {
                 device={snapshot.devices[0]}
                 settings={state.status === "ready" ? state.settings : null}
                 onEdit={edit}
+                focus={focus}
                 onNavigate={go}
               />
             ) : screen === "scroll" ? (
@@ -104,6 +106,12 @@ export default function App() {
                 device={snapshot.devices[0]}
                 settings={state.status === "ready" ? state.settings : null}
                 onEdit={edit}
+              />
+            ) : screen === "apps" ? (
+              <Apps
+                settings={state.status === "ready" ? state.settings : null}
+                onEdit={edit}
+                onNavigate={go}
               />
             ) : (
               <ComingNext key={screen} id={screen} />

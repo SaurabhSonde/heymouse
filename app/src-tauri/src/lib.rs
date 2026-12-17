@@ -1,8 +1,10 @@
 //! The HeyMouse settings app: one window, drawn by the web view, that reads
 //! from and writes to the HeyMouse service.
 
+mod apps;
 mod checks;
 mod edit;
+mod presets;
 mod service;
 mod settings;
 
@@ -58,6 +60,14 @@ async fn play_haptic(bus: State<'_, Bus>, pattern: String) -> Result<(), service
 }
 
 #[tauri::command]
+async fn recent_apps(bus: State<'_, Bus>) -> Result<Vec<apps::RecentApp>, service::Problem> {
+    match &bus.0 {
+        Some(bus) => service::recent_apps(bus).await,
+        None => Ok(Vec::new()),
+    }
+}
+
+#[tauri::command]
 async fn checks() -> checks::Checks {
     // Reading sysfs blocks; keep it off the window's thread.
     async_runtime::spawn_blocking(checks::run)
@@ -84,6 +94,7 @@ pub fn run() {
             settings,
             edit,
             play_haptic,
+            recent_apps,
             checks,
             open_bluetooth_settings
         ])
