@@ -15,5 +15,5 @@ workspace = true
 
 [dependencies]
 hidpp = { path = "../hidpp" }
-ctrlc = "3"
+ctrlc = { version = "3", features = ["termination"] }
 heymouse-actions = { path = "../heymouse-actions" }

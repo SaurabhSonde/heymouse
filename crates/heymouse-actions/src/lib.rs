@@ -40,4 +40,4 @@ pub use output::{EventKind, InputSink, RawEvent, RecordingSink};
 pub use runner::{Effect, Runner};
 pub use shortcut::{ParseShortcutError, Shortcut};
 #[cfg(target_os = "linux")]
-pub use uinput::UinputSink;
+pub use uinput::{ctrl_z_was_ignored, keep_running_when_paused, UinputSink};
