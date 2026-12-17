@@ -31,5 +31,22 @@ rm -rf src-tauri/target/release/bundle
 npx tauri build --config "$root/packaging/tauri.linux.json"
 
 cp src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/rpm/*.rpm "$out/"
+
+# A pre-release version such as 1.2.0-beta.1 has to sort before 1.2.0, so a
+# stable package replaces the beta. The .rpm already writes 1.2.0~beta.1, but
+# the .deb keeps the hyphen, which dpkg reads as a package revision and sorts
+# after 1.2.0. Rewrite it with a tilde, as Debian does for pre-releases.
+for deb in "$out"/*.deb; do
+  version=$(dpkg-deb -f "$deb" Version)
+  case "$version" in *-*) ;; *) continue ;; esac
+  fixed=${version/-/\~}
+  echo "== deb version $version -> $fixed"
+  tmp=$(mktemp -d)
+  dpkg-deb -R "$deb" "$tmp/pkg"
+  sed -i "s/^Version: .*/Version: $fixed/" "$tmp/pkg/DEBIAN/control"
+  dpkg-deb --root-owner-group -Zxz -b "$tmp/pkg" "$out/$(basename "${deb/_${version}_/_${fixed}_}")" >/dev/null
+  rm "$deb"
+  rm -r "$tmp"
+done
 echo "== done"
 ls -l "$out"

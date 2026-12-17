@@ -1,0 +1,88 @@
+name: Bug report
+description: Something in HeyMouse doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. For a security problem, please follow SECURITY.md instead of opening an issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open HeyMouse and go to Buttons
+        2. Set the back button to Copy
+        3. Press the back button in Files
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HeyMouse version
+      description: Shown in the app's sidebar and under Settings.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: mouse
+    attributes:
+      label: Mouse
+      placeholder: MX Master 4
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How is the mouse connected?
+      options:
+        - Bluetooth
+        - Bolt receiver
+        - Unifying receiver
+        - USB cable
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution and version
+      placeholder: Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop and version
+      description: Run `gnome-shell --version` on GNOME.
+      placeholder: GNOME Shell 46.0
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session type
+      description: Run `echo $XDG_SESSION_TYPE`.
+      options:
+        - Wayland
+        - X11
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The output of `heymouse-cli list`, and the service log from `journalctl --user -u heymoused -n 100`.
+      render: text
+  - type: checkboxes
+    id: other-apps
+    attributes:
+      label: Other mouse apps
+      options:
+        - label: Solaar and logiops aren't running.

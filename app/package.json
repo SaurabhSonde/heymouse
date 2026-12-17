@@ -2,6 +2,7 @@
   "name": "heymouse-app",
   "private": true,
   "version": "0.1.0",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "predev": "cn build --full --css src/index.css -o src/lib/cn-tables.ts -q",
