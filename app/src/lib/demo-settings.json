@@ -1,6 +1,6 @@
 {
   "config": {
-    "version": 1,
+    "version": 2,
     "pointer": {
       "dpi": 1600,
       "acceleration": false
@@ -57,8 +57,8 @@
         },
         "gestures": {
           "press": "key:Super",
-          "up": "key:Super+A",
-          "down": "key:Super+D",
+          "up": "overview:show",
+          "down": "overview:hide",
           "left": "key:Super+PageUp",
           "right": "key:Super+PageDown"
         },
@@ -131,6 +131,8 @@
     "media:volume-down": "Volume down",
     "media:volume-up": "Volume up",
     "none": "Do nothing",
+    "overview:hide": "Close window overview",
+    "overview:show": "Open window overview",
     "ring": "Action ring",
     "scroll-mode": "Change scroll mode",
     "scroll:down": "Scroll down",
@@ -223,6 +225,16 @@
           "keys": [
             "Super"
           ]
+        },
+        {
+          "binding": "overview:show",
+          "label": "Open window overview",
+          "keys": []
+        },
+        {
+          "binding": "overview:hide",
+          "label": "Close window overview",
+          "keys": []
         },
         {
           "binding": "key:Super+A",
@@ -457,8 +469,8 @@
     },
     "gestures": {
       "press": "key:Super",
-      "up": "key:Super+A",
-      "down": "key:Super+D",
+      "up": "overview:show",
+      "down": "overview:hide",
       "left": "key:Super+PageUp",
       "right": "key:Super+PageDown"
     },

@@ -232,7 +232,7 @@ mod tests {
         // Unknown profile: All apps.
         assert_eq!(
             c.gesture("nope", GestureSlot::Up).unwrap().to_string(),
-            "key:Super+A"
+            "overview:show"
         );
     }
 

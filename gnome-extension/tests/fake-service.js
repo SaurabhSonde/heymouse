@@ -15,6 +15,7 @@ const XML = `<node><interface name="app.heymouse.Daemon1">
   <method name="RingHover"><arg type="i" direction="in"/></method>
   <signal name="PinRing"/>
   <signal name="HideRing"/>
+  <signal name="Overview"><arg type="b"/></signal>
 </interface></node>`;
 
 const loop = new GLib.MainLoop(null, false);
@@ -33,7 +34,7 @@ const impl = {
         print(`hover ${slot}`);
     },
     Emit(name, json) {
-        const sig = {ShowRing: '(as)', HighlightRingSlot: '(i)', PinRing: null, HideRing: null}[name];
+        const sig = {ShowRing: '(as)', HighlightRingSlot: '(i)', PinRing: null, HideRing: null, Overview: '(b)'}[name];
         const body = sig ? new GLib.Variant(sig, JSON.parse(json)) : null;
         exported.emit_signal(name, body);
     },

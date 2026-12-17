@@ -216,6 +216,23 @@ if [ -z "${SKIP_WINDOW:-}" ]; then
 fi
 echo "ok: opening and closing the ring reports no focus change"
 
+# Swipe up opens the window overview, swipe down closes it, and a second
+# swipe down does nothing.
+overview() { evaljs "String(Main.overview.visible)" | cut -d"'" -f2; }
+[ "$(overview)" = false ] || fail "the overview was already open"
+emit Overview '[true]'
+wait_for 3 sh -c "$(declare -f evaljs overview); [ \$(overview) = true ]" || fail "Overview(true) didn't open the overview"
+echo "ok: the overview opens"
+emit Overview '[true]'
+sleep 0.4
+[ "$(overview)" = true ] || fail "a second Overview(true) closed the overview"
+emit Overview '[false]'
+wait_for 3 sh -c "$(declare -f evaljs overview); [ \$(overview) = false ]" || fail "Overview(false) didn't close the overview"
+emit Overview '[false]'
+sleep 0.8
+[ "$(overview)" = false ] || fail "a second Overview(false) opened the overview"
+echo "ok: the overview closes, and closing it again does nothing"
+
 # The ring must give up if the service vanishes mid-press.
 emit ShowRing "$labels"
 sleep 0.4

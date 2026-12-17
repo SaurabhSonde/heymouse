@@ -73,6 +73,8 @@ const CATALOG: &[(&str, &[&str])] = &[
         "Desktop",
         &[
             "key:Super",
+            "overview:show",
+            "overview:hide",
             "key:Super+A",
             "key:Super+D",
             "key:Super+PageUp",

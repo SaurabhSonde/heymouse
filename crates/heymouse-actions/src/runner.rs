@@ -13,6 +13,8 @@ pub enum Effect {
     Run(String),
     SwitchProfile(String),
     OpenRing,
+    /// Open (`true`) or close (`false`) GNOME's window overview.
+    Overview(bool),
 }
 
 /// Presses actions while their button is held and releases them after.
@@ -70,6 +72,7 @@ impl<S: InputSink> Runner<S> {
             Action::Run(cmd) => Ok(Some(Effect::Run(cmd.clone()))),
             Action::SwitchProfile(p) => Ok(Some(Effect::SwitchProfile(p.clone()))),
             Action::OpenRing => Ok(Some(Effect::OpenRing)),
+            Action::Overview(show) => Ok(Some(Effect::Overview(*show))),
             Action::Nothing => Ok(None),
         }
     }
@@ -243,6 +246,10 @@ mod tests {
             Some(Effect::SwitchProfile("Work".into()))
         );
         assert_eq!(r.press(3, &a("ring")).unwrap(), Some(Effect::OpenRing));
+        assert_eq!(
+            r.press(4, &a("overview:show")).unwrap(),
+            Some(Effect::Overview(true))
+        );
         assert_eq!(r.press(4, &a("none")).unwrap(), None);
         for b in 1..=4 {
             r.release(b).unwrap();

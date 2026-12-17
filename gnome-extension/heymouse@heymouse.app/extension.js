@@ -1,6 +1,6 @@
 // HeyMouse GNOME Shell extension.
 //
-// Two jobs, both small:
+// Three jobs, all small:
 // 1. Tell the HeyMouse service which app is in front, so per-app profiles
 //    work on Wayland, where no other program may ask the compositor.
 // 2. Draw the action ring at the pointer when the service asks. The ring
@@ -8,6 +8,8 @@
 //    tells the service which slot was clicked (or that it was closed with
 //    nothing picked), and when the pointer moves onto a slot, so the mouse
 //    can tick.
+// 3. Open or close the window overview when the service asks, for the
+//    gesture button's swipe up and down.
 //
 // It only talks to the HeyMouse service on the session bus
 // (app.heymouse.Daemon1). It sends the focused app's id and nothing else:
@@ -19,6 +21,7 @@ import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {appIdFor, ringLabels, slotIndex} from './logic.js';
 import {Ring} from './ring.js';
@@ -84,6 +87,15 @@ export default class HeyMouseExtension extends Extension {
         subscribe('PinRing', () => this._pinRing());
         // A pinned ring closed from outside (another press) ran nothing.
         subscribe('HideRing', () => this._ring.hide(!this._ring.pinned));
+        // Showing an open overview, or hiding a closed one, does nothing,
+        // so a swipe down never does anything else.
+        subscribe('Overview', params => {
+            const [show] = params.deep_unpack();
+            if (show)
+                Main.overview.show();
+            else
+                Main.overview.hide();
+        });
     }
 
     disable() {

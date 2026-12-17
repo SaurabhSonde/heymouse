@@ -82,6 +82,10 @@ fn handle_effect(effect: Option<Effect>) {
             println!("  would switch to profile \"{p}\" (profiles come later)")
         }
         Some(Effect::OpenRing) => println!("  opens the action ring when heymoused runs it"),
+        Some(Effect::Overview(show)) => println!(
+            "  {} the window overview when heymoused runs it",
+            if show { "opens" } else { "closes" }
+        ),
     }
 }
 

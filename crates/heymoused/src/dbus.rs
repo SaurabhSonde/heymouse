@@ -41,6 +41,9 @@
 //!   or the ring is closed, and reports which with `RingPick`.
 //! - `HideRing()`: close it. If a slot is lit, the extension shows it as
 //!   the one that ran.
+//! - `Overview(b)`: open (true) or close (false) GNOME's window overview,
+//!   for the `overview:show` and `overview:hide` actions. Opening it when
+//!   it's open, or closing it when it's closed, does nothing.
 //!
 //! For a pinned ring, the extension calls:
 //! - `RingHover(i)`: the pointer moved onto slot 0 to 7 (a haptic tick).
@@ -253,6 +256,9 @@ impl Daemon {
 
     #[zbus(signal)]
     async fn hide_ring(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn overview(emitter: &SignalEmitter<'_>, show: bool) -> zbus::Result<()>;
 }
 
 #[derive(Debug)]
@@ -330,13 +336,15 @@ impl Bus {
         self.emit("ButtonPressed", &(device, control, pressed));
     }
 
-    /// Tells the GNOME extension what to draw for the action ring.
+    /// Tells the GNOME extension what to draw for the action ring, or to
+    /// open or close the window overview.
     pub fn ring(&self, signal: &RingSignal) {
         match signal {
             RingSignal::Show(labels) => self.emit("ShowRing", &(labels.clone(),)),
             RingSignal::Highlight(slot) => self.emit("HighlightRingSlot", &(*slot,)),
             RingSignal::Pin => self.emit("PinRing", &()),
             RingSignal::Hide => self.emit("HideRing", &()),
+            RingSignal::Overview(show) => self.emit("Overview", &(*show,)),
         }
     }
 
