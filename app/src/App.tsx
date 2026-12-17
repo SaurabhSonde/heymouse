@@ -4,13 +4,14 @@ import { TopBar } from "@/components/top-bar";
 import { WindowFrame } from "@/components/window-frame";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Snapshot } from "@/lib/backend";
-import { SCREENS, type ScreenId } from "@/lib/screens";
+import { SCREENS, type Focus, type ScreenId } from "@/lib/screens";
 import { useService } from "@/lib/use-service";
 import { useTheme } from "@/lib/theme";
 import { show } from "@/lib/window";
 import { ComingNext } from "@/screens/coming-next";
 import { NoMouse } from "@/screens/no-mouse";
 import { Buttons } from "@/screens/buttons";
+import { Ring } from "@/screens/ring";
 import { Overview } from "@/screens/overview";
 
 const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [], activeProfile: "" };
@@ -19,6 +20,13 @@ export default function App() {
   const { state, refresh, edit } = useService();
   const { theme, toggle } = useTheme();
   const [screen, setScreen] = useState<ScreenId>("overview");
+  // What a link from another screen asked to open on arrival, such as the
+  // button that opens the ring. The sidebar clears it.
+  const [focus, setFocus] = useState<Focus>({});
+  const go = (id: ScreenId, f: Focus = {}) => {
+    setFocus(f);
+    setScreen(id);
+  };
 
   // The window starts hidden and appears once the first read is drawn, so
   // it never shows a half-built frame. No requestAnimationFrame here: a hidden
@@ -37,7 +45,7 @@ export default function App() {
   return (
     <TooltipProvider>
       <WindowFrame>
-        <Sidebar snapshot={snapshot} screen={screen} onSelect={setScreen} />
+        <Sidebar snapshot={snapshot} screen={screen} onSelect={(id) => go(id)} />
         <main className="flex min-w-0 flex-1 flex-col pl-2">
           <TopBar
             title={info.title}
@@ -61,15 +69,24 @@ export default function App() {
                 device={snapshot.devices[0]}
                 summary={state.status === "ready" ? state.summary : null}
                 activeProfile={snapshot.activeProfile}
-                onNavigate={setScreen}
+                onNavigate={go}
               />
             ) : screen === "buttons" ? (
               <Buttons
                 key={snapshot.devices[0].id}
                 device={snapshot.devices[0]}
+                focus={focus}
                 settings={state.status === "ready" ? state.settings : null}
                 onEdit={edit}
-                onNavigate={setScreen}
+                onNavigate={go}
+              />
+            ) : screen === "ring" ? (
+              <Ring
+                key={snapshot.devices[0].id}
+                device={snapshot.devices[0]}
+                settings={state.status === "ready" ? state.settings : null}
+                onEdit={edit}
+                onNavigate={go}
               />
             ) : (
               <ComingNext key={screen} id={screen} />
