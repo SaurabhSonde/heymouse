@@ -1,0 +1,61 @@
+import { useEffect, useState } from "react";
+import { Sidebar } from "@/components/sidebar";
+import { TopBar } from "@/components/top-bar";
+import { WindowFrame } from "@/components/window-frame";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { Snapshot } from "@/lib/backend";
+import { SCREENS, type ScreenId } from "@/lib/screens";
+import { useService } from "@/lib/use-service";
+import { useTheme } from "@/lib/theme";
+import { show } from "@/lib/window";
+import { ComingNext } from "@/screens/coming-next";
+import { NoMouse } from "@/screens/no-mouse";
+
+const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [], activeProfile: "" };
+
+export default function App() {
+  const { state, refresh } = useService();
+  const { theme, toggle } = useTheme();
+  const [screen, setScreen] = useState<ScreenId>("overview");
+
+  // The window starts hidden and appears once the first read is drawn, so
+  // it never shows a half-built frame.
+  const ready = state.status !== "loading";
+  useEffect(() => {
+    if (ready) requestAnimationFrame(() => void show());
+  }, [ready]);
+
+  if (!ready) return null;
+
+  const snapshot = state.status === "ready" ? state.snapshot : EMPTY;
+  const info = SCREENS[screen];
+  const noMouse = info.needsMouse && snapshot.devices.length === 0;
+
+  return (
+    <TooltipProvider>
+      <WindowFrame>
+        <Sidebar snapshot={snapshot} screen={screen} onSelect={setScreen} />
+        <main className="flex min-w-0 flex-1 flex-col pl-2">
+          <TopBar
+            title={info.title}
+            subtitle={noMouse ? "No mouse connected" : info.subtitle}
+            theme={theme}
+            onToggleTheme={toggle}
+          />
+          <div className="min-h-0 flex-1 overflow-auto">
+            {noMouse ? (
+              <NoMouse
+                key="no-mouse"
+                running={snapshot.running}
+                checks={state.status === "ready" ? state.checks : null}
+                onCheckAgain={refresh}
+              />
+            ) : (
+              <ComingNext key={screen} id={screen} />
+            )}
+          </div>
+        </main>
+      </WindowFrame>
+    </TooltipProvider>
+  );
+}

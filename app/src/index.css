@@ -1,0 +1,255 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * HeyMouse design tokens, from the HeyMouse app design.
+ *
+ * Spacing: Tailwind's own 4px step. Use only 1 2 3 4 5 6 8 (4 8 12 16 20 24
+ * 32 px) so gaps stay even.
+ * Radius: 6 8 10 12 14 20 px as sm md lg xl 2xl 3xl. The window is 20px and
+ * every panel inside it sits 8px in, so panels are 12px.
+ * Colours are RGB triples so any of them can take an alpha.
+ */
+:root {
+  --base: 251 251 250;
+  --canvas: 244 244 242;
+  --card: 255 255 255;
+  --ink: 11 11 12;
+  --sub: 92 92 97;
+  --faint: 110 110 116;
+  --line: 11 11 12;
+  --acc: 255 90 31;
+  --acc-ink: 194 65 12;
+  --shadow-rgb: 11 11 12;
+
+  --sh-hair: 0 0 0 1px rgb(var(--line) / 0.07), 0 1px 2px rgb(var(--shadow-rgb) / 0.05);
+  --sh-raised: 0 0 0 1px rgb(var(--line) / 0.07), 0 1px 2px rgb(var(--shadow-rgb) / 0.06);
+  --sh-card: 0 0 0 1px rgb(var(--line) / 0.07), 0 1px 2px rgb(var(--shadow-rgb) / 0.04);
+  --sh-pop: 0 0 0 1px rgb(var(--line) / 0.08), 0 12px 30px -14px rgb(var(--shadow-rgb) / 0.3);
+  --sh-win: 0 0 0 1px rgb(var(--shadow-rgb) / 0.12);
+  --sh-btn-ink: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 0 0 1px rgb(var(--ink)), 0 1px 2px rgb(var(--shadow-rgb) / 0.3);
+  --sh-btn-ghost: 0 0 0 1px rgb(var(--line) / 0.1), 0 1px 2px rgb(var(--shadow-rgb) / 0.05);
+  --sh-btn-ghost-hover: 0 0 0 1px rgb(var(--line) / 0.2), 0 1px 2px rgb(var(--shadow-rgb) / 0.05);
+
+  color-scheme: light;
+}
+
+.dark {
+  --base: 20 20 22;
+  --canvas: 14 14 16;
+  --card: 30 30 33;
+  --ink: 242 242 240;
+  --sub: 166 166 171;
+  --faint: 142 142 148;
+  --line: 255 255 255;
+  --acc-ink: 255 122 72;
+  --shadow-rgb: 0 0 0;
+
+  --sh-hair: 0 0 0 1px rgb(var(--line) / 0.08), 0 1px 2px rgb(0 0 0 / 0.3);
+  --sh-raised: 0 0 0 1px rgb(var(--line) / 0.08), 0 1px 2px rgb(0 0 0 / 0.3);
+  --sh-card: 0 0 0 1px rgb(var(--line) / 0.07);
+  --sh-pop: 0 0 0 1px rgb(var(--line) / 0.08), 0 12px 30px -14px rgb(0 0 0 / 0.6);
+  --sh-win: 0 0 0 1px rgb(255 255 255 / 0.09), inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --sh-btn-ghost: 0 0 0 1px rgb(var(--line) / 0.1), 0 1px 2px rgb(0 0 0 / 0.3);
+  --sh-btn-ghost-hover: 0 0 0 1px rgb(var(--line) / 0.2), 0 1px 2px rgb(0 0 0 / 0.3);
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-base: rgb(var(--base));
+  --color-canvas: rgb(var(--canvas));
+  --color-card: rgb(var(--card));
+  --color-ink: rgb(var(--ink));
+  --color-sub: rgb(var(--sub));
+  --color-faint: rgb(var(--faint));
+  --color-line: rgb(var(--line));
+  --color-acc: rgb(var(--acc));
+  --color-acc-ink: rgb(var(--acc-ink));
+
+  /* shadcn's names, pointed at the same tokens so its components match. */
+  --color-background: rgb(var(--base));
+  --color-foreground: rgb(var(--ink));
+  --color-muted: rgb(var(--ink) / 0.05);
+  --color-muted-foreground: rgb(var(--sub));
+  --color-primary: rgb(var(--ink));
+  --color-primary-foreground: rgb(var(--base));
+  --color-accent: rgb(var(--ink) / 0.05);
+  --color-accent-foreground: rgb(var(--ink));
+  --color-popover: rgb(var(--card));
+  --color-popover-foreground: rgb(var(--ink));
+  --color-border: rgb(var(--line) / 0.08);
+  --color-input: rgb(var(--ink) / 0.14);
+  --color-ring: rgb(var(--acc) / 0.85);
+
+  --shadow-hair: var(--sh-hair);
+  --shadow-raised: var(--sh-raised);
+  --shadow-card: var(--sh-card);
+  --shadow-pop: var(--sh-pop);
+  --shadow-win: var(--sh-win);
+  --shadow-btn-ink: var(--sh-btn-ink);
+  --shadow-btn-ghost: var(--sh-btn-ghost);
+  --shadow-btn-ghost-hover: var(--sh-btn-ghost-hover);
+}
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-3xl: 20px;
+
+  /* The type sizes the design uses, and no others. */
+  --text-micro: 10.5px;
+  --text-micro--line-height: 14px;
+  --text-caption: 11.5px;
+  --text-caption--line-height: 16px;
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-small: 12.5px;
+  --text-small--line-height: 18px;
+  --text-body: 13px;
+  --text-body--line-height: 19px;
+  --text-label: 13.5px;
+  --text-label--line-height: 20px;
+  --text-ui: 14px;
+  --text-ui--line-height: 20px;
+  --text-heading: 16px;
+  --text-heading--line-height: 20px;
+  --text-title: 18px;
+  --text-title--line-height: 22px;
+  --text-h2: 22px;
+  --text-h2--line-height: 26px;
+  --text-display: 26px;
+  --text-display--line-height: 30px;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-screen-in: screen-in 0.45s var(--ease-out-expo) both;
+  --animate-ping-soft: ping-soft 2.4s var(--ease-out-expo) infinite;
+  --animate-seek: seek 2.8s var(--ease-out-expo) infinite;
+  --animate-toast-in: toast-in 0.35s var(--ease-out-expo) both;
+
+  @keyframes screen-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes ping-soft {
+    0% {
+      transform: scale(0.6);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1.9);
+      opacity: 0;
+    }
+  }
+  @keyframes seek {
+    0% {
+      width: 88px;
+      height: 88px;
+      opacity: 0.9;
+    }
+    100% {
+      width: 300px;
+      height: 300px;
+      opacity: 0;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 10px);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    /* The window is see-through outside its rounded corners. */
+    background: transparent;
+    overflow: hidden;
+  }
+  body {
+    @apply font-sans text-ui text-ink antialiased;
+    font-feature-settings: "ss01", "cv11";
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: default;
+  }
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+    text-wrap: balance;
+    letter-spacing: -0.012em;
+  }
+  p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus {
+    outline: none;
+  }
+  :focus-visible {
+    box-shadow: 0 0 0 2px rgb(var(--base)), 0 0 0 4px rgb(var(--acc) / 0.85);
+  }
+  ::selection {
+    background: rgb(var(--ink));
+    color: rgb(var(--base));
+  }
+  input,
+  textarea,
+  code {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--ink) / 0.12);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
