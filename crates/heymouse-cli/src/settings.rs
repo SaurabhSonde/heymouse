@@ -1,5 +1,6 @@
 //! `heymouse-cli settings` and `heymouse-cli set`: read and change pointer
-//! speed (DPI), SmartShift and wheel direction on the first mouse found.
+//! speed (DPI), SmartShift, wheel direction and haptics on the first mouse
+//! found. `heymouse-cli haptic-play` plays one built-in waveform.
 //!
 //! Every change goes through the `hidpp` crate's checks, which refuse a
 //! value the mouse doesn't list before anything is sent.
@@ -8,6 +9,7 @@ use std::num::NonZeroU8;
 use std::process::ExitCode;
 
 use hidpp::discovery;
+use hidpp::features::haptics::{HapticStrength, Waveform};
 use hidpp::features::smartshift::{SmartShiftChange, WheelMode, ALWAYS_RATCHET};
 use hidpp::hidraw::Hidraw;
 use hidpp::probe::probe_slot;
@@ -106,8 +108,59 @@ pub fn show_all() -> ExitCode {
                 on_off(t.diverted)
             )
         });
+        show("Haptics", dev.haptic_config(), |c| {
+            let strength = match HapticStrength::from_config(c) {
+                HapticStrength::Off => "off",
+                HapticStrength::Subtle => "subtle",
+                HapticStrength::Medium => "medium",
+                HapticStrength::Strong => "strong",
+            };
+            format!("{strength} (intensity {}%)", c.intensity)
+        });
+        show("Waveforms", dev.haptic_capabilities(), |c| {
+            let names: Vec<_> = c.waveforms().map(Waveform::name).collect();
+            if names.is_empty() {
+                "none listed".to_string()
+            } else {
+                names.join(", ")
+            }
+        });
         ExitCode::SUCCESS
     })
+}
+
+/// `heymouse-cli haptic-play <waveform>`.
+pub fn play(name: Option<&str>) -> ExitCode {
+    let Some(waveform) = name.and_then(Waveform::from_name) else {
+        eprintln!("usage: heymouse-cli haptic-play <waveform>");
+        eprintln!(
+            "waveforms: {}",
+            Waveform::all()
+                .map(Waveform::name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        eprintln!("`heymouse-cli settings` shows which ones your mouse has");
+        return ExitCode::from(2);
+    };
+    with_first_mouse(|dev| report(dev.play_haptic(waveform)))
+}
+
+fn report(result: Result<(), Error>) -> ExitCode {
+    match result {
+        Ok(()) => {
+            println!("  done");
+            ExitCode::SUCCESS
+        }
+        Err(Error::FeatureNotSupported(_)) => {
+            eprintln!("  this mouse doesn't have that setting");
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("  {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 const SET_USAGE: &str = "\
@@ -118,7 +171,9 @@ usage: heymouse-cli set <setting> <value>
   smartshift auto 20      clicks, but a flick switches to free spin (1 to 254, lower is easier)
   torque 50               ratchet strength in percent, on mice that have it
   natural-scroll on|off   main wheel direction
-  thumb-invert on|off     thumb wheel direction";
+  thumb-invert on|off     thumb wheel direction
+  haptics off|subtle|medium|strong   haptic feedback strength (MX Master 4)
+  haptics 1..100          exact haptic intensity in percent";
 
 fn parse_on_off(v: &str) -> Option<bool> {
     match v {
@@ -141,6 +196,7 @@ pub fn set(args: &[String]) -> ExitCode {
         Smart(SmartShiftChange),
         Natural(bool),
         Thumb(bool),
+        Haptics(Option<u8>),
     }
     let change = match args.as_slice() {
         ["dpi", v] => match v.parse() {
@@ -179,6 +235,20 @@ pub fn set(args: &[String]) -> ExitCode {
             Some(b) => Change::Thumb(b),
             None => return bad(),
         },
+        ["haptics", v] => {
+            let strength = match *v {
+                "off" => Some(HapticStrength::Off),
+                "subtle" => Some(HapticStrength::Subtle),
+                "medium" => Some(HapticStrength::Medium),
+                "strong" => Some(HapticStrength::Strong),
+                _ => None,
+            };
+            match (strength, v.parse::<u8>()) {
+                (Some(s), _) => Change::Haptics(s.intensity()),
+                (None, Ok(n @ 1..=100)) => Change::Haptics(Some(n)),
+                _ => return bad(),
+            }
+        }
         _ => return bad(),
     };
     with_first_mouse(|dev| {
@@ -191,20 +261,8 @@ pub fn set(args: &[String]) -> ExitCode {
             Change::Thumb(b) => dev
                 .thumb_wheel_status()
                 .and_then(|s| dev.set_thumb_wheel(s.diverted, b)),
+            Change::Haptics(i) => dev.set_haptics(i),
         };
-        match result {
-            Ok(()) => {
-                println!("  done");
-                ExitCode::SUCCESS
-            }
-            Err(Error::FeatureNotSupported(_)) => {
-                eprintln!("  this mouse doesn't have that setting");
-                ExitCode::FAILURE
-            }
-            Err(e) => {
-                eprintln!("  {e}");
-                ExitCode::FAILURE
-            }
-        }
+        report(result)
     })
 }
