@@ -353,8 +353,8 @@ fn effect_line(effect: Effect) -> Option<String> {
         Effect::SwitchProfile(p) => {
             format!("switching to profile \"{p}\" by button isn't supported yet")
         }
-        // The ring is opened by holding a button, not by a tap; a ring slot
-        // can't open the ring again.
+        // The ring is opened by a button the service watches, not by a
+        // shortcut; a ring slot can't open the ring again.
         Effect::OpenRing => return None,
     })
 }

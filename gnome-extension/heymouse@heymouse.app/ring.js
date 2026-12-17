@@ -33,7 +33,7 @@ const STALE_MS = 15000;
 // A pinned ring left alone this long closes with nothing run.
 const PINNED_MS = 60000;
 
-const HINT_HELD = 'Flick, then let go';
+const HINT_HELD = 'Point and click';
 
 function roundedRect(cr, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
@@ -100,6 +100,8 @@ export class Ring {
         this._actor = null;
         this._staleId = 0;
         this._pin = null;
+        /** Called whenever the ring closes, however it closes. */
+        this.onHidden = null;
     }
 
     /** Whether the ring is pinned open, waiting for a click. */
@@ -165,8 +167,9 @@ export class Ring {
             }));
             Main.layoutManager.uiGroup.add_child(catcher);
             Main.layoutManager.uiGroup.set_child_below_sibling(catcher, this._actor);
+            const focused = global.display.focus_window;
             const grab = Main.pushModal(catcher, {actionMode: Shell.ActionMode.POPUP});
-            this._pin = {catcher, grab, onHover, onDone};
+            this._pin = {catcher, grab, onHover, onDone, focused};
             if (!grabbedWholeSeat(grab)) {
                 // Something else holds the pointer (a menu, the lock screen).
                 console.warn('HeyMouse: could not take the pointer for the ring');
@@ -250,7 +253,7 @@ export class Ring {
     }
 
     // Drops the grab and the catcher; returns what pin() was given.
-    _unpin() {
+    _unpin(restore = true) {
         const pin = this._pin;
         if (!pin)
             return null;
@@ -258,6 +261,12 @@ export class Ring {
         Main.popModal(pin.grab);
         pin.catcher.destroy();
         this._showCancel(false);
+        // Shell gives the keyboard back to the window it took it from. If
+        // it didn't, hand it back here, so a picked shortcut reaches that
+        // window and the app in front doesn't seem to change.
+        const win = pin.focused;
+        if (restore && win && !global.display.focus_window && win.get_compositor_private())
+            Main.activateWindow(win);
         return pin;
     }
 
@@ -286,6 +295,7 @@ export class Ring {
         if (this._unpin())
             ran = false;
         this._clearStale();
+        this.onHidden?.();
         const actor = this._actor;
         if (!actor?.visible)
             return;
@@ -307,7 +317,8 @@ export class Ring {
     }
 
     destroy() {
-        this._unpin();
+        // Runs as the screen locks too: leave the focus alone then.
+        this._unpin(false);
         this._clearStale();
         this._actor?.destroy();
         this._actor = null;

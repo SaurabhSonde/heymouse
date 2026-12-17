@@ -190,6 +190,32 @@ sleep 0.3
 [ "$(picks)" = "$before" ] || fail "a click after the ring closed still reached it"
 echo "ok: another press closes a pinned ring and frees the pointer"
 
+# The service now sends ShowRing and PinRing together, on the press.
+# Taking the pointer must not look like the user switched apps: the
+# service would switch profile and close the ring the moment it opened.
+focuses() { grep -c '^focus ' "$log" || true; }
+cancels() { grep -c '^pick -1$' "$log" || true; }
+focused() { evaljs "String(global.display.focus_window?.get_wm_class() ?? null)" | cut -d"'" -f2; }
+pointer_to 640 400
+fbefore=$(focuses)
+cbefore=$(cancels)
+echo "info: focus before the ring: $(focused)"
+emit ShowRing "$labels"
+emit PinRing '[]'
+sleep 0.4
+echo "info: focus while the ring is up: $(focused)"
+closed && fail "the ring closed as it opened"
+key Escape
+wait_for 3 sh -c "[ \$(grep -c '^pick -1$' '$log') -gt $cbefore ]" || fail "Escape didn't close the ring"
+sleep 0.8
+echo "info: focus after the ring: $(focused)"
+[ "$(focuses)" = "$fbefore" ] || fail "opening the ring reported a focus change: $(grep '^focus ' "$log" | tail -2 | tr '\n' ' ')"
+if [ -z "${SKIP_WINDOW:-}" ]; then
+    focused | grep -qi zenity || fail "the window didn't get the keyboard back after the ring"
+    echo "ok: the window underneath has the keyboard again"
+fi
+echo "ok: opening and closing the ring reports no focus change"
+
 # The ring must give up if the service vanishes mid-press.
 emit ShowRing "$labels"
 sleep 0.4
