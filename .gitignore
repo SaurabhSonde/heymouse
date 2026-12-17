@@ -16,3 +16,4 @@ ring-shots/
 /site/*.tsbuildinfo
 /site/scripts/og/card.html
 /site/.next/
+/site/scripts/.release.json

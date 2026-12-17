@@ -1,6 +1,6 @@
 import { Page } from "../Page";
 import { DESCRIPTION, NAME, SITE_URL } from "../site";
-import { REPO, VERSION } from "../content";
+import { RELEASE, RELEASES, REPO, VERSION } from "../content";
 
 // What search engines read about the app, as schema.org data.
 const APP_DATA = {
@@ -13,6 +13,8 @@ const APP_DATA = {
   applicationCategory: "UtilitiesApplication",
   operatingSystem: "Linux",
   softwareVersion: VERSION,
+  // Only once a release exists, so search engines never get a dead link.
+  ...(RELEASE ? { downloadUrl: RELEASES, datePublished: RELEASE.published } : {}),
   sameAs: [REPO],
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
 };

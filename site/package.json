@@ -2,9 +2,12 @@
   "name": "heymouse-site",
   "private": true,
   "version": "0.1.0",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/release.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/release.mjs",
     "build": "next build && node scripts/build-preview.mjs",
     "preview": "node scripts/serve.mjs"
   },

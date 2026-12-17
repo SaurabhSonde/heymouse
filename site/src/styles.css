@@ -21,6 +21,8 @@
   --color-canvas: rgb(var(--c-canvas));
   --color-white: rgb(var(--c-card));
   --color-accent: #ff5a1f;
+  /* The accent for small text, dark enough to read on the light page. */
+  --color-accent-ink: rgb(var(--c-accent-ink));
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
 }
@@ -34,6 +36,7 @@
     --c-mute: 138 138 144;
     --c-canvas: 243 243 241;
     --c-card: 255 255 255;
+    --c-accent-ink: 184 58 8;
     color-scheme: light;
   }
   :root.dark,
@@ -45,6 +48,7 @@
     --c-mute: 117 117 123;
     --c-canvas: 20 20 22;
     --c-card: 27 27 30;
+    --c-accent-ink: 255 122 74;
     color-scheme: dark;
   }
   /* Tailwind 3 drew borders in a grey by default; Tailwind 4 uses the text

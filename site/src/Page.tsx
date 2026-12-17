@@ -7,7 +7,7 @@
 import { Component, Fragment, createRef, type KeyboardEvent, type PointerEvent } from "react";
 import {
   APPS, CONTRIBUTING, CONTROLS, DISTROS, FAQ, ISSUES, LEVELS, MACH, NAV, PARTS, RELEASES, RELEASE_LIST, REPO,
-  SHOTS, SHOT_NOTES, SLOTS, STATUS, SYNC_START, VERSION, type Scr, type SyncState,
+  RELEASE, SHOTS, SHOT_NOTES, SLOTS, STAGE, STATUS, SYNC_START, VERSION, type Scr, type SyncState,
 } from "./content";
 import { mouseSvg } from "./mouse";
 
@@ -849,7 +849,7 @@ export class Page extends Component<object, S> {
             </Fragment>))}
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <span className="tnum hidden font-mono text-[11.5px] text-faint sm:inline">v{VERSION}</span>
+            <span className="tnum hidden items-center gap-1.5 font-mono text-[11.5px] text-faint sm:inline-flex">v{VERSION}{STAGE && <span className="rounded-full bg-accent/10 px-1.5 py-px font-mono text-[9.5px] font-medium uppercase tracking-[0.06em] text-accent-ink">{STAGE}</span>}</span>
             <button type="button" onClick={v.toggleTheme} aria-label={v.themeAria} className="tap grid h-8 w-8 place-items-center rounded-[9px] text-sub transition-colors duration-200 hover:bg-ink/[.05] hover:text-ink">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="dark:hidden" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="hidden dark:block" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
@@ -958,7 +958,7 @@ export class Page extends Component<object, S> {
           <div className="border-t border-ink/[.07] py-5 md:col-span-3 md:border-t-0 md:pl-6">
             <p className="m-0 font-mono text-[11px] uppercase tracking-[0.08em] text-faint">Source code</p>
             <a href={REPO} className="tap u-line group mt-2.5 inline-flex items-center gap-1.5 text-[14.5px] font-medium tracking-[-0.01em] no-underline">Code on GitHub<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true"><path d="M5 11l6-6M6 5h5v5"></path></svg></a>
-            <p className="m-0 mt-2 text-[12.5px] text-faint">Early development, v{VERSION}</p>
+            <p className="m-0 mt-2 text-[12.5px] text-faint">{RELEASE ? (STAGE || "Stable") + ", v" + VERSION : "First release coming soon"}</p>
           </div>
         </div>
       </section>
@@ -1223,6 +1223,12 @@ export class Page extends Component<object, S> {
             <h2 id="get-title" className="m-0 mt-5 text-[clamp(30px,4.2vw,50px)] font-[560] leading-[1.05] tracking-[-0.042em]">Get HeyMouse.</h2>
             <p className="m-0 mt-4 max-w-[380px] text-[16px] leading-[1.65] text-sub">Download the package for your Linux and install it with one line. HeyMouse finds your mouse on its own.</p>
             <p className="m-0 mt-4 font-mono text-[11.5px] text-faint">64-bit Intel or AMD computer · Ubuntu 22.04 or newer, Debian, Fedora</p>
+            {STAGE && (
+              <p className="m-0 mt-5 flex max-w-[380px] items-start gap-2.5 text-[13px] leading-[1.6] text-sub">
+                <span className="mt-[3px] shrink-0 rounded-full bg-accent/10 px-1.5 py-px font-mono text-[9.5px] font-medium uppercase tracking-[0.06em] text-accent-ink">{STAGE}</span>
+                <span>{RELEASE ? "Version " + VERSION + " is a beta." : "The first release, " + VERSION + ", will be a beta."} It works day to day, but expect rough edges. <a href={ISSUES} className="tap u-line text-ink no-underline">Tell us what breaks</a>.</span>
+              </p>
+            )}
           </div>
           <div className="md:col-span-7">
             <p className="m-0 mb-3 flex items-center gap-2 text-[12.5px] text-sub" aria-live="polite"><span className={v.detectDot} aria-hidden="true"></span>{v.detectNote}</p>
@@ -1244,8 +1250,10 @@ export class Page extends Component<object, S> {
               </button>
             </div>
             <p className="m-0 mt-3 text-[12.5px] leading-[1.55] text-sub">
-              {v.distro.file ? (
-                <>First download <a href={RELEASES} className="tap u-line font-mono text-[12px] text-ink no-underline">{v.distro.file}</a> from the latest release, then run this in the folder you saved it to.</>
+              {v.distro.file && v.distro.url ? (
+                <>First download <a href={v.distro.url} className="tap u-line font-mono text-[12px] text-ink no-underline">{v.distro.file}</a> from the <a href={RELEASES} className="tap u-line text-ink no-underline">{RELEASE?.tag} release</a>, then run this in the folder you saved it to.</>
+              ) : v.distro.file ? (
+                <>The first release is coming soon. Once it&rsquo;s out, download <span className="font-mono text-[12px] text-ink">{v.distro.file}</span> from the <a href={RELEASES} className="tap u-line text-ink no-underline">releases page</a> and run this in the folder you saved it to.</>
               ) : (
                 <>There&rsquo;s no package for other Linux yet. Clone the code, then follow the build steps in <a href={CONTRIBUTING} className="tap u-line text-ink no-underline">CONTRIBUTING.md</a>.</>
               )}

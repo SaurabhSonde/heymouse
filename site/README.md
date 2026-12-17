@@ -79,10 +79,49 @@ node scripts/og/card.mjs
 xvfb-run -a python3 scripts/og/og.py   # Python with PyGObject and WebKitGTK 4.1, like shots.py
 ```
 
-## Where it goes
+## Version and downloads follow the releases
 
-Where the site is published is not decided yet. `dist/` is all there is to
-upload, to the root of heymouse.app.
+Before each build, `scripts/release.mjs` reads the newest published GitHub
+release, pre-releases included, and saves it to `scripts/.release.json`
+(not committed). The page takes from it:
+
+- the version in the nav and the hero, with a **Beta** label for a version
+  below 1.0.0 or with a suffix like `1.2.0-beta.1` (the app uses the same
+  rule, see `packaging/README.md`);
+- the `.deb` and `.rpm` names in the install commands, and their download links;
+- the release page link.
+
+Before the first release, the page says the first release is coming soon and
+shows the version from `app/src-tauri/tauri.conf.json`. If GitHub can't be
+reached, the build keeps the last saved file and never fails. Set
+`GITHUB_TOKEN` to lift GitHub's limit of 60 requests an hour, or point
+`HM_RELEASES_FILE` at a saved copy of the API's answer to try made-up releases.
+
+A new release reaches the live site because publishing it runs the `site`
+job in `.github/workflows/packages.yml`, which calls a Cloudflare Pages deploy
+hook. Pushes to `main` rebuild the site as usual.
+
+## Hosting on Cloudflare Pages (one-time setup)
+
+1. In Cloudflare, go to **Workers & Pages > Create > Pages > Connect to Git**
+   and pick `SaurabhSonde/heymouse`.
+2. Build settings:
+   - Production branch: `main`
+   - Framework preset: None
+   - Root directory: leave empty (the repo root, because the site also builds `app/`)
+   - Build command: `cd app && npm ci && cd ../site && npm ci && npm run build`
+   - Build output directory: `site/dist`
+   - Environment variable: `NODE_VERSION` = `22`
+3. After the first deploy, open the project's **Custom domains** and add
+   `heymouse.app`. The domain is already on Cloudflare, so it sets up DNS itself.
+4. Open **Settings > Builds > Deploy hooks**, add a hook for the `main` branch
+   and copy its address.
+5. In GitHub, open the repo's **Settings > Secrets and variables > Actions**
+   and add a repository secret named `CF_PAGES_DEPLOY_HOOK` with that address.
+
+From then on, publishing a release (beta or stable) rebuilds the site with
+the new version and downloads. Without the secret, the `site` job only notes
+that it's missing.
 
 ## Embedding the app
 
