@@ -5,7 +5,7 @@
 //! and the CLI ask the service to change it rather than writing it
 //! themselves.
 //!
-//! The file starts with `version = 1`. A missing key takes its default, so
+//! The file starts with `version = 2`. A missing key takes its default, so
 //! a file only needs the settings someone changed. A file from a newer
 //! HeyMouse is never overwritten by an older one: see [`LoadError::TooNew`].
 //!

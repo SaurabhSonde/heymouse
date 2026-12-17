@@ -20,6 +20,7 @@ use crate::shortcut::{ParseShortcutError, Shortcut};
 /// | `run:gnome-screenshot -i` | run a command with `sh -c`, as the logged-in user |
 /// | `profile:Editing` | switch to another settings profile |
 /// | `ring` | open the action ring |
+/// | `overview:show`, `overview:hide` | open or close GNOME's window overview |
 /// | `none` | do nothing; the button is silenced |
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -33,6 +34,9 @@ pub enum Action {
     Run(String),
     SwitchProfile(String),
     OpenRing,
+    /// Open (`true`) or close (`false`) GNOME's window overview. Opening
+    /// it when it's open, or closing it when it's closed, does nothing.
+    Overview(bool),
     Nothing,
 }
 
@@ -260,6 +264,11 @@ impl FromStr for Action {
             "run" => Ok(Action::Run(need("run")?.trim().to_string())),
             "profile" => Ok(Action::SwitchProfile(need("profile")?.trim().to_string())),
             "ring" if value.is_none() => Ok(Action::OpenRing),
+            "overview" => match need("overview")?.trim().to_ascii_lowercase().as_str() {
+                "show" => Ok(Action::Overview(true)),
+                "hide" => Ok(Action::Overview(false)),
+                _ => Err(ParseActionError::UnknownKind(s.to_string())),
+            },
             "none" if value.is_none() => Ok(Action::Nothing),
             _ => Err(ParseActionError::UnknownKind(s.to_string())),
         }
@@ -326,6 +335,8 @@ impl Action {
             Action::Run(cmd) => format!("Run {cmd}"),
             Action::SwitchProfile(p) => format!("Profile {p}"),
             Action::OpenRing => "Action ring".to_string(),
+            Action::Overview(true) => "Open window overview".to_string(),
+            Action::Overview(false) => "Close window overview".to_string(),
             Action::Nothing => String::new(),
         }
     }
@@ -347,6 +358,8 @@ impl fmt::Display for Action {
             Action::Run(c) => write!(f, "run:{c}"),
             Action::SwitchProfile(p) => write!(f, "profile:{p}"),
             Action::OpenRing => f.write_str("ring"),
+            Action::Overview(true) => f.write_str("overview:show"),
+            Action::Overview(false) => f.write_str("overview:hide"),
             Action::Nothing => f.write_str("none"),
         }
     }
@@ -411,6 +424,10 @@ mod tests {
             Action::SwitchProfile("Editing".into())
         );
         assert_eq!(p("ring").unwrap(), Action::OpenRing);
+        assert_eq!(p("overview:show").unwrap(), Action::Overview(true));
+        assert_eq!(p("overview:Hide").unwrap(), Action::Overview(false));
+        assert!(p("overview:spin").is_err());
+        assert!(p("overview").is_err());
         assert_eq!(p("NONE").unwrap(), Action::Nothing);
     }
 

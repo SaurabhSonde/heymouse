@@ -8,8 +8,9 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::profiles::ProfileError;
-use crate::schema::{Config, CURRENT_VERSION};
+use crate::binding::Binding;
+use crate::profiles::{GestureSlot, ProfileError};
+use crate::schema::{Config, ALL_APPS, CURRENT_VERSION};
 
 const HEADER: &str = "\
 # HeyMouse settings. The HeyMouse app changes this file for you. If you
@@ -82,10 +83,31 @@ impl Config {
             _ => {}
         }
         let mut config: Config = toml::from_str(text).map_err(LoadError::Parse)?;
-        // Older versions would be migrated here. Version 1 is the first.
+        if v.version.unwrap_or(1) < 2 {
+            config.gestures_to_overview();
+        }
         config.version = CURRENT_VERSION;
         config.validate()?;
         Ok(config)
+    }
+
+    /// Version 2: gesture up and down on All apps open and close the window
+    /// overview. A slot still set to what version 1 put there (show apps,
+    /// show desktop) moves to the new default; one the user changed stays.
+    fn gestures_to_overview(&mut self) {
+        let Some(all) = self.profiles.get_mut(ALL_APPS) else {
+            return;
+        };
+        for (slot, old, new) in [
+            (GestureSlot::Up, "key:Super+A", "overview:show"),
+            (GestureSlot::Down, "key:Super+D", "overview:hide"),
+        ] {
+            let old: Binding = old.parse().expect("a known binding");
+            if all.gestures.get(&slot) == Some(&old) {
+                all.gestures
+                    .insert(slot, new.parse().expect("a known binding"));
+            }
+        }
     }
 
     /// The file's text.
@@ -208,6 +230,37 @@ mod tests {
     }
 
     #[test]
+    fn version_1_gestures_move_to_the_overview() {
+        let mut old = Config::default();
+        let all = old.profiles.get_mut(ALL_APPS).unwrap();
+        all.gestures
+            .insert(GestureSlot::Up, "key:Super+A".parse().unwrap());
+        all.gestures
+            .insert(GestureSlot::Down, "key:Super+D".parse().unwrap());
+        old.version = 1;
+        let c = Config::from_toml(&old.to_toml().replace("version = 2", "version = 1")).unwrap();
+        let g = &c.profiles[ALL_APPS].gestures;
+        assert_eq!(g[&GestureSlot::Up].to_string(), "overview:show");
+        assert_eq!(g[&GestureSlot::Down].to_string(), "overview:hide");
+        assert_eq!(c.version, CURRENT_VERSION);
+
+        // A gesture the user picked stays, in version 1 and after.
+        let all = old.profiles.get_mut(ALL_APPS).unwrap();
+        all.gestures
+            .insert(GestureSlot::Up, "key:Ctrl+C".parse().unwrap());
+        let text = old.to_toml();
+        let c = Config::from_toml(&text.replace("version = 2", "version = 1")).unwrap();
+        let g = &c.profiles[ALL_APPS].gestures;
+        assert_eq!(g[&GestureSlot::Up].to_string(), "key:Ctrl+C");
+        assert_eq!(g[&GestureSlot::Down].to_string(), "overview:hide");
+        let c = Config::from_toml(&text.replace("version = 1", "version = 2")).unwrap();
+        assert_eq!(
+            c.profiles[ALL_APPS].gestures[&GestureSlot::Down].to_string(),
+            "key:Super+D"
+        );
+    }
+
+    #[test]
     fn round_trips() {
         let mut c = Config::default();
         c.scroll.natural = true;
@@ -220,7 +273,7 @@ mod tests {
     #[test]
     fn writes_readable_toml() {
         let text = Config::default().to_toml();
-        assert!(text.contains("version = 1"));
+        assert!(text.contains("version = 2"));
         assert!(text.contains("mode = \"smartshift\""));
         assert!(text.contains("haptic-panel = \"ring\""));
         assert!(text.contains("up-right = \"key:Print\""));

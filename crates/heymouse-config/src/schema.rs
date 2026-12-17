@@ -11,7 +11,7 @@ use crate::binding::{b, Binding};
 use crate::profiles::{ButtonSlot, GestureSlot, RingSlot};
 
 /// The schema version this HeyMouse writes.
-pub const CURRENT_VERSION: u32 = 1;
+pub const CURRENT_VERSION: u32 = 2;
 
 /// The profile every other profile falls back to.
 pub const ALL_APPS: &str = "all";
@@ -249,8 +249,10 @@ impl Profile {
             .into(),
             gestures: [
                 (G::Press, b("key:Super")),
-                (G::Up, b("key:Super+A")),
-                (G::Down, b("key:Super+D")),
+                // Up opens the window overview and down closes it again,
+                // so a swipe up and back lands where it started.
+                (G::Up, b("overview:show")),
+                (G::Down, b("overview:hide")),
                 (G::Left, b("key:Super+PageUp")),
                 (G::Right, b("key:Super+PageDown")),
             ]

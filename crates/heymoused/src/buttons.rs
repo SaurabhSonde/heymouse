@@ -537,7 +537,7 @@ buttons = { back = "key:Ctrl+Z", thumb-wheel = "zoom", mode-shift = "dpi-cycle" 
             fired,
             [
                 Output::Haptic(HapticPattern::DoubleTick),
-                Output::Tap("key:Super+A".parse().unwrap())
+                Output::Tap("overview:show".parse().unwrap())
             ]
         );
         assert_eq!(b.edge(Released(GESTURE)), []);

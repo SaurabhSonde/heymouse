@@ -184,8 +184,9 @@ impl SlotButtons {
     }
 }
 
-/// What the ring overlay should do, for the GNOME extension. The service
-/// sends these over D-Bus at the end of each turn, in order.
+/// What the GNOME extension should do: the action ring overlay, and the
+/// window overview. The service sends these over D-Bus at the end of each
+/// turn, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RingSignal {
     Show(Vec<String>),
@@ -194,6 +195,8 @@ pub enum RingSignal {
     /// The ring stays open for picking with the pointer.
     Pin,
     Hide,
+    /// Open (`true`) or close (`false`) the window overview.
+    Overview(bool),
 }
 
 /// Turns a ring output into its signal, if it is one.
@@ -305,7 +308,7 @@ pub fn run_outputs<T: Transport, S: InputSink>(
                     lines.push("ring left open: point at a slot and click it, or press Esc".into())
                 }
                 RingSignal::Hide => lines.push("ring closed".into()),
-                RingSignal::Highlight(_) => {}
+                RingSignal::Highlight(_) | RingSignal::Overview(_) => {}
             }
             ring.push(signal);
             continue;
@@ -334,6 +337,13 @@ pub fn run_outputs<T: Transport, S: InputSink>(
             ) => Ok(None),
         };
         match sent {
+            Ok(Some(Some(Effect::Overview(show)))) => {
+                // Logged, so an overview that doesn't move can be told
+                // apart from an extension that isn't loaded.
+                let word = if show { "open" } else { "close" };
+                lines.push(format!("asked GNOME to {word} the window overview"));
+                ring.push(RingSignal::Overview(show));
+            }
             Ok(Some(Some(effect))) => lines.extend(effect_line(effect)),
             Ok(_) => {}
             Err(e) => lines.push(format!("could not send input: {e}")),
@@ -356,6 +366,8 @@ fn effect_line(effect: Effect) -> Option<String> {
         // The ring is opened by a button the service watches, not by a
         // shortcut; a ring slot can't open the ring again.
         Effect::OpenRing => return None,
+        // Sent to the GNOME extension by run_outputs.
+        Effect::Overview(_) => return None,
     })
 }
 
@@ -520,7 +532,7 @@ mod tests {
             let (_, out) = b.report(&event(&[0x10, 0x00, 0x00, 0xFF, 0xEC])).unwrap();
             outputs.extend(out);
         }
-        assert_eq!(outputs, [Output::Tap("key:Super+A".parse().unwrap())]);
+        assert_eq!(outputs, [Output::Tap("overview:show".parse().unwrap())]);
         let (edges, out) = b.report(&event(&[0x00, 0x00, 0x00])).unwrap();
         assert_eq!(edges, [ButtonEdge::Released(GESTURE)]);
         assert!(out.is_empty());
@@ -536,10 +548,11 @@ mod tests {
             &mut HapticTicker::default(),
             &mut ring,
         );
-        assert!(ring.is_empty());
-        assert!(lines.is_empty());
-        // Super down, A down, A up, Super up, each with a sync.
-        assert!(!runner.sink().frames.is_empty());
+        // Swiping up opens the window overview through the GNOME
+        // extension; no keys are pressed for it.
+        assert_eq!(ring, [RingSignal::Overview(true)]);
+        assert_eq!(lines, ["asked GNOME to open the window overview"]);
+        assert!(runner.sink().frames.is_empty());
         assert!(!runner.is_holding());
         drop(dev);
         assert!(mock.is_done());
