@@ -16,13 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hidpp::discovery;
 use hidpp::feature_ids::REPROG_CONTROLS_V4;
 use hidpp::features::reprog_controls::{
     control_name, ButtonEdge, ControlEvent, ControlInfo, HeldTracker,
 };
-use hidpp::hidraw::Hidraw;
-use hidpp::probe::probe_slot;
 use hidpp::{Device, Report, Transport};
 
 use heymouse_actions::{
@@ -103,66 +100,43 @@ pub fn run(plan: WatchPlan) -> ExitCode {
         }
     }
 
-    let nodes = match discovery::scan() {
-        Ok(n) => n,
-        Err(e) => {
-            eprintln!("could not read /sys/class/hidraw: {e}");
-            return ExitCode::FAILURE;
+    let Some(mut mouse) = crate::find::first_mouse() else {
+        return ExitCode::FAILURE;
+    };
+    println!(
+        "Watching {} on {} for {seconds} s. Press the extra buttons. Ctrl+C to stop.",
+        mouse.name(),
+        mouse.path.display()
+    );
+    let mut dev = Device::new(&mut mouse.hidraw, mouse.index).with_long_only(mouse.long_only);
+    let runner = if maps.is_empty() && gestures.is_none() {
+        None
+    } else {
+        match open_sink() {
+            Some(sink) => Some(Runner::new(sink)),
+            None => return ExitCode::FAILURE,
         }
     };
-    for node in &nodes {
-        let mut hidraw = match Hidraw::open(&node.dev_path) {
-            Ok(h) => h,
-            Err(e) => {
-                eprintln!("can't open {}: {e}", node.dev_path.display());
-                continue;
-            }
-        };
-        for index in node.device_indexes() {
-            let Ok(Some(summary)) = probe_slot(&mut hidraw, index, node.long_only()) else {
-                continue;
-            };
-            if !summary.kind.is_some_and(|k| k.is_pointer()) {
-                continue;
-            }
-            println!(
-                "Watching {} on {} for {seconds} s. Press the extra buttons. Ctrl+C to stop.",
-                summary.name.as_deref().unwrap_or("mouse"),
-                node.dev_path.display()
-            );
-            let mut dev = Device::new(&mut hidraw, index).with_long_only(node.long_only());
-            let runner = if maps.is_empty() && gestures.is_none() {
-                None
-            } else {
-                match open_sink() {
-                    Some(sink) => Some(Runner::new(sink)),
-                    None => return ExitCode::FAILURE,
-                }
-            };
-            if let Some(g) = &gestures {
-                println!("Gesture button: hold it and move, or tap it.");
-                for (name, gesture) in [
-                    ("tap", Gesture::Tap),
-                    ("up", Gesture::Swipe(SwipeDirection::Up)),
-                    ("down", Gesture::Swipe(SwipeDirection::Down)),
-                    ("left", Gesture::Swipe(SwipeDirection::Left)),
-                    ("right", Gesture::Swipe(SwipeDirection::Right)),
-                ] {
-                    println!("  {name:<5} -> {}", g.for_gesture(gesture));
-                }
-            }
-            return watch(
-                &mut dev,
-                Duration::from_secs(seconds),
-                &stop,
-                &maps,
-                gestures.as_ref(),
-                runner,
-            );
+    if let Some(g) = &gestures {
+        println!("Gesture button: hold it and move, or tap it.");
+        for (name, gesture) in [
+            ("tap", Gesture::Tap),
+            ("up", Gesture::Swipe(SwipeDirection::Up)),
+            ("down", Gesture::Swipe(SwipeDirection::Down)),
+            ("left", Gesture::Swipe(SwipeDirection::Left)),
+            ("right", Gesture::Swipe(SwipeDirection::Right)),
+        ] {
+            println!("  {name:<5} -> {}", g.for_gesture(gesture));
         }
     }
-    println!("No mouse found. Run `heymouse-cli list` to check.");
-    ExitCode::FAILURE
+    watch(
+        &mut dev,
+        Duration::from_secs(seconds),
+        &stop,
+        &maps,
+        gestures.as_ref(),
+        runner,
+    )
 }
 
 fn label(cid: u16) -> String {
