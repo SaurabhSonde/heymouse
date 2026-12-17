@@ -1,6 +1,6 @@
 //! The settings app's own choices, kept apart from the mouse settings the
 //! service owns: whether HeyMouse shows in the top bar, and whether it has
-//! turned on "start at login" the first time.
+//! turned on "start at login" and its GNOME extension the first time.
 //!
 //! They live in `app.json` in the app's config folder
 //! (`~/.config/app.heymouse.HeyMouse/` on Linux).
@@ -19,6 +19,10 @@ pub struct Prefs {
     /// HeyMouse turned on "start at login" once, the first time it opened
     /// with the service installed. After that it's the person's choice.
     pub login_set: bool,
+    /// HeyMouse turned its GNOME Shell extension on once, the first time it
+    /// opened on GNOME with the extension installed. After that it's the
+    /// person's choice.
+    pub extension_set: bool,
 }
 
 impl Default for Prefs {
@@ -26,6 +30,7 @@ impl Default for Prefs {
         Prefs {
             tray: true,
             login_set: false,
+            extension_set: false,
         }
     }
 }
@@ -77,9 +82,14 @@ mod tests {
         // An older file without the field keeps the default.
         std::fs::write(&file, "{}").unwrap();
         assert!(read_from(&file).tray);
+        // A file from 0.1.0 has no extension_set: the extension gets turned
+        // on once more.
+        std::fs::write(&file, r#"{"tray":true,"loginSet":true}"#).unwrap();
+        assert!(!read_from(&file).extension_set);
         let off = Prefs {
             tray: false,
             login_set: true,
+            extension_set: true,
         };
         write_to(&file, &off).unwrap();
         assert_eq!(read_from(&file), off);

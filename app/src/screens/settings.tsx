@@ -55,7 +55,10 @@ function HelperRow({
 }
 
 /** What the GNOME Shell extension row says, from the desktop and who reports the app in front. */
-export function extensionStatus(d: Desktop, running: boolean): { tone: Tone; label: string; detail: string } {
+export function extensionStatus(
+  d: Desktop,
+  running: boolean,
+): { tone: Tone; label: string; detail: string; canTurnOn?: boolean } {
   const gnome = d.gnome ? ` · GNOME ${d.gnome}` : "";
   if (d.focusSource === "gnome-shell") return { tone: "ok", label: "Connected", detail: `Tells HeyMouse the app in front${gnome}` };
   if (!d.gnome) {
@@ -65,7 +68,12 @@ export function extensionStatus(d: Desktop, running: boolean): { tone: Tone; lab
   }
   if (d.session === "x11") return { tone: "plain", label: "Not needed", detail: `On X11 HeyMouse reads the app in front itself${gnome}` };
   if (!running) return { tone: "plain", label: "Waiting", detail: "Start HeyMouse, and the extension connects" };
-  if (d.extensionInstalled) return { tone: "warn", label: "Turned off", detail: "Turn it on in the Extensions app, then log out and back in" };
+  if (d.extensionInstalled && d.extensionEnabled) {
+    return { tone: "warn", label: "Log out once", detail: "It's turned on. Log out and back in to finish" };
+  }
+  if (d.extensionInstalled) {
+    return { tone: "warn", label: "Turned off", detail: "It's off, so profiles can't follow the app in front", canTurnOn: true };
+  }
   return { tone: "warn", label: "Not installed", detail: "Without it, profiles can't follow the app in front" };
 }
 
@@ -228,6 +236,19 @@ export function Settings({
     }
   };
 
+  const turnOnExtension = async () => {
+    setError(null);
+    try {
+      await backend.enableExtension();
+      say("GNOME Shell extension turned on");
+      readDesktop();
+      // A shell that already knows the extension starts it in a moment.
+      window.setTimeout(readDesktop, 1500);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   const open = (which: "source" | "releases") => {
     setError(null);
     backend.openPage(which).catch((e) => setError(String(e)));
@@ -278,7 +299,13 @@ export function Settings({
   const helpers = (
     <Card title="Desktop helpers" aside={<span className="text-meta text-faint">Tell HeyMouse which app is in front</span>}>
       <HelperRow first icon="shell" title="GNOME Shell extension" detail={ext?.detail ?? "Checking…"}>
-        {ext && <Status tone={ext.tone}>{ext.label}</Status>}
+        {ext?.canTurnOn ? (
+          <Button variant="outline" size="sm" onClick={() => void turnOnExtension()}>
+            Turn on
+          </Button>
+        ) : (
+          ext && <Status tone={ext.tone}>{ext.label}</Status>
+        )}
       </HelperRow>
       <HelperRow icon="globe" title="Browser add-on" detail="Profiles for sites like Figma and YouTube">
         <Status tone="plain">Coming later</Status>

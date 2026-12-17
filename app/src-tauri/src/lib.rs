@@ -136,6 +136,13 @@ async fn set_login_start(on: bool) -> Result<system::LoginStart, String> {
         .map_err(|_| "Couldn't reach systemctl.".to_string())?
 }
 
+#[tauri::command]
+async fn enable_extension() -> Result<(), String> {
+    async_runtime::spawn_blocking(system::enable_extension)
+        .await
+        .map_err(|_| "Couldn't reach GNOME's settings.".to_string())?
+}
+
 /// Which made-up sync state the Sync screen shows, for screenshots of a
 /// screen whose service isn't built yet. Only debug builds read
 /// HEYMOUSE_SYNC_PREVIEW; the packaged app always shows the real state.
@@ -197,26 +204,54 @@ fn open_page(which: String) -> Result<(), String> {
 /// The first time the app opens with the service installed, it turns on
 /// "start at login", so mouse settings apply from the next login on. The
 /// person can turn it off in Settings, and it stays off.
-fn first_login_start(app: AppHandle) {
-    if prefs::read(&app).login_set {
+fn login_start_once(app: &AppHandle) {
+    if prefs::read(app).login_set {
         return;
     }
-    async_runtime::spawn_blocking(move || {
-        let now = system::login_start();
-        if !now.available {
-            // Running from source: try again once the package is installed.
+    let now = system::login_start();
+    if !now.available {
+        // Running from source: try again once the package is installed.
+        return;
+    }
+    if !now.enabled {
+        if let Err(e) = system::set_login_start(true) {
+            eprintln!("heymouse-app: couldn't turn on start at login: {e}");
             return;
         }
-        if !now.enabled {
-            if let Err(e) = system::set_login_start(true) {
-                eprintln!("heymouse-app: couldn't turn on start at login: {e}");
-                return;
-            }
-        }
-        // Read again: the person may have changed a setting meanwhile.
-        let mut p = prefs::read(&app);
-        p.login_set = true;
-        let _ = prefs::write(&app, &p);
+    }
+    // Read again: the person may have changed a setting meanwhile.
+    let mut p = prefs::read(app);
+    p.login_set = true;
+    let _ = prefs::write(app, &p);
+}
+
+/// The first time the app opens on GNOME with its extension installed, it
+/// turns the extension on, so profiles can follow the app in front without
+/// anyone typing a command. If the person turns it off later, it stays off.
+fn extension_once(app: &AppHandle) {
+    if prefs::read(app).extension_set {
+        return;
+    }
+    if !system::is_gnome() || !system::extension_installed() {
+        // Not GNOME, or the extension isn't installed yet: try again next
+        // time.
+        return;
+    }
+    if let Err(e) = system::enable_extension() {
+        eprintln!("heymouse-app: couldn't turn on the GNOME extension: {e}");
+        return;
+    }
+    let mut p = prefs::read(app);
+    p.extension_set = true;
+    let _ = prefs::write(app, &p);
+}
+
+/// One-time setup on first open, in order, so the two never write the
+/// settings file at the same moment.
+fn first_open(app: AppHandle) {
+    async_runtime::spawn_blocking(move || {
+        login_start_once(&app);
+        extension_once(&app);
     });
 }
 
@@ -243,6 +278,7 @@ pub fn run() {
             tray_available,
             login_start,
             set_login_start,
+            enable_extension,
             desktop_info,
             device_report,
             open_page
@@ -259,7 +295,7 @@ pub fn run() {
         })
         .setup(|app| {
             let visible = prefs::read(app.handle()).tray;
-            first_login_start(app.handle().clone());
+            first_open(app.handle().clone());
             if let Err(e) = tray::create(app.handle(), visible) {
                 eprintln!("heymouse-app: no top bar icon: {e}");
             }
