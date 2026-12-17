@@ -159,6 +159,15 @@ impl<S: InputSink> Runner<S> {
     }
 }
 
+impl<S: InputSink> Drop for Runner<S> {
+    /// Lifts anything still held, so leaving early (an error, a panic, or
+    /// simply forgetting to call [`release_all`](Runner::release_all)) never
+    /// leaves a key down.
+    fn drop(&mut self) {
+        let _ = self.release_all();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +274,16 @@ mod tests {
         let k = keys(&r.sink().frames);
         assert_eq!(k[3..], [(0x110, 0), (46, 0), (29, 0)]);
         assert!(!r.is_holding());
+    }
+
+    #[test]
+    fn dropping_the_runner_lifts_held_keys() {
+        let mut sink = RecordingSink::default();
+        {
+            let mut r = Runner::new(&mut sink);
+            r.press(1, &a("key:Ctrl+Z")).unwrap();
+        }
+        assert_eq!(keys(&sink.frames), [(29, 1), (44, 1), (44, 0), (29, 0)]);
     }
 
     #[test]
