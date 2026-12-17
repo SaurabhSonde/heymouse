@@ -136,6 +136,18 @@ async fn set_login_start(on: bool) -> Result<system::LoginStart, String> {
         .map_err(|_| "Couldn't reach systemctl.".to_string())?
 }
 
+/// Which made-up sync state the Sync screen shows, for screenshots of a
+/// screen whose service isn't built yet. Only debug builds read
+/// HEYMOUSE_SYNC_PREVIEW; the packaged app always shows the real state.
+#[tauri::command]
+fn sync_preview() -> String {
+    if cfg!(debug_assertions) {
+        std::env::var("HEYMOUSE_SYNC_PREVIEW").unwrap_or_default()
+    } else {
+        String::new()
+    }
+}
+
 #[tauri::command]
 async fn desktop_info(bus: State<'_, Bus>) -> Result<system::Desktop, ()> {
     let source = match &bus.0 {
@@ -218,6 +230,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             start_service,
+            sync_preview,
             summary,
             settings,
             edit,

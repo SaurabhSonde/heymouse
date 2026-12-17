@@ -77,6 +77,8 @@ pub fn set_login_start(on: bool) -> Result<LoginStart, String> {
 #[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Desktop {
+    /// The system's name, like "Ubuntu 24.04.1 LTS", or empty.
+    pub os: String,
     /// "wayland", "x11" or empty.
     pub session: String,
     /// GNOME's version, like "46.0", or empty off GNOME.
@@ -130,6 +132,7 @@ pub fn desktop(focus_source: String) -> Desktop {
         String::new()
     };
     Desktop {
+        os: os_name(),
         session: std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
         gnome,
         extension_installed: extension_installed(),
@@ -317,6 +320,7 @@ mod tests {
             permission: Some(true),
         };
         let desktop = Desktop {
+            os: String::new(),
             session: "wayland".into(),
             gnome: "50.1".into(),
             extension_installed: true,
