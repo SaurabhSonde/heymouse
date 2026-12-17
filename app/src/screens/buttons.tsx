@@ -1,16 +1,18 @@
 // The Buttons screen: the connected mouse with every control labelled with
 // what it does, and a side panel to change it. Pressing a real button jumps
 // to it. Changes go to the profile picked at the top.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActionPicker } from "@/components/action-picker";
-import { Icon, type IconName } from "@/components/icon";
+import { Icon } from "@/components/icon";
 import { MousePicture } from "@/components/mouse-picture";
 import type { Slot } from "@/components/mouse/draw";
 import { CONTROL_SLOTS, SLOT_NAMES, box, modelFor, type Model } from "@/components/mouse/models";
 import { ProfileChips } from "@/components/profile-chips";
+import { ErrorLine, Note, PanelHead, ScopeRow, SidePanel, useEditRunner } from "@/components/side-panel";
 import { backend, type Device, type Edit, type Settings } from "@/lib/backend";
 import { ALL_APPS, fallback, isChanged, label, profileName, resolve } from "@/lib/bindings";
-import type { ScreenId } from "@/lib/screens";
+import type { Focus, Navigate } from "@/lib/screens";
+import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
 // The stage is drawn in a 720 x 560 box, as in the app design, and scaled
@@ -104,20 +106,6 @@ function layout(model: Model, scale: number): Item[] {
   return items;
 }
 
-/** Follows the stage's width, so the drawing and labels fit the window. */
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    setWidth(el.clientWidth);
-    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return { ref, width };
-}
 
 /** The control pressed on the mouse now, kept lit for a moment so a tap is seen. */
 function usePress(device: string, onPress: (slot: Slot) => void) {
@@ -265,14 +253,6 @@ function Stage({
   );
 }
 
-function Note({ icon = "info", children }: { icon?: IconName; children: React.ReactNode }) {
-  return (
-    <div className="flex gap-3 rounded-xl bg-ink/4 px-3.5 py-3 text-small text-sub">
-      <Icon name={icon} className="mt-px size-4 flex-none" />
-      <div>{children}</div>
-    </div>
-  );
-}
 
 function GesturePad({
   settings,
@@ -315,13 +295,6 @@ function GesturePad({
   );
 }
 
-function scopeText(settings: Settings, profile: string, kind: "buttons" | "gestures", slot: string): string {
-  const name = profileName(settings, profile);
-  if (profile === ALL_APPS) return "For all apps";
-  if (isChanged(settings, profile, kind, slot)) return `For ${name} only`;
-  const parent = settings.config.profiles[profile]?.parent ?? ALL_APPS;
-  return `Same as ${profileName(settings, parent)}`;
-}
 
 function Inspector({
   model,
@@ -336,13 +309,12 @@ function Inspector({
   profile: string;
   slot: Slot;
   onEdit: (e: Edit) => Promise<void>;
-  onNavigate: (id: ScreenId) => void;
+  onNavigate: Navigate;
 }) {
   const [direction, setDirection] = useState<Direction>("press");
   // For a button set to Gestures: whether the list changes a direction or the button itself.
   const [target, setTarget] = useState<"direction" | "button">("direction");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run: runEdit } = useEditRunner(onEdit);
 
   useEffect(() => {
     setTarget("direction");
@@ -355,60 +327,34 @@ function Inspector({
   const editing: "buttons" | "gestures" = gestures && target === "direction" ? "gestures" : "buttons";
   const key = editing === "gestures" ? direction : slot;
   const value = editing === "gestures" ? resolve(settings.config, profile, "gestures", direction).binding : button;
-  const changed = slot !== "left" && isChanged(settings, profile, editing, key);
   const back = fallback(settings, profile, editing, key);
-
-  const run = async (binding: string | null) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await onEdit({ kind: editing === "gestures" ? "gesture" : "button", profile, slot: key, binding });
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const run = (binding: string | null) =>
+    runEdit({ kind: editing === "gestures" ? "gesture" : "button", profile, slot: key, binding });
 
   const title = slot === "left" ? "Left click" : editing === "gestures" ? label(settings, value) : label(settings, button);
   const eyebrow = editing === "gestures" ? `${SLOT_NAMES[slot]} · ${GESTURE_NAMES[direction]}` : SLOT_NAMES[slot];
 
   return (
-    <aside
-      aria-label="What the control does"
-      className="flex max-h-[34rem] min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card @min-[54rem]:max-h-none shadow-[0_0_0_1px_rgb(var(--line)/0.07),0_1px_2px_rgb(var(--shadow-rgb)/0.04),0_12px_32px_-18px_rgb(var(--shadow-rgb)/0.25)]"
-    >
-      <div className="flex-none px-4 pt-4 pb-3">
-        <div className="flex items-center gap-3">
-          <span className="flex size-8 flex-none items-center justify-center rounded-[10px] bg-ink font-mono text-meta font-semibold text-[rgb(var(--base))]">
-            {slot === "left" ? <Icon name="info" className="size-4" /> : n}
-          </span>
-          <div className="min-w-0">
-            <div className="truncate text-caption font-medium text-faint">{eyebrow}</div>
-            <div className="truncate text-heading font-semibold tracking-[-0.01em]">{title}</div>
-          </div>
-        </div>
-        {slot !== "left" && slot !== "thumb-wheel" && (
-          <div className="mt-3 flex min-h-7 items-center justify-between gap-2">
-            <span className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-ink/5.5 px-2.5 text-caption font-medium text-sub">
-              <span className={cn("size-1.5 flex-none rounded-full", changed ? "bg-acc" : "bg-ink/30")} />
-              <span className="truncate">{scopeText(settings, profile, editing, key)}</span>
-            </span>
-            {changed && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void run(null)}
-                title={`Go back to ${label(settings, back)}`}
-                className="inline-flex h-7 flex-none items-center gap-1.5 rounded-lg px-2 text-small text-sub transition-colors hover:bg-ink/5 hover:text-ink"
-              >
-                <Icon name="reset" className="size-3.5" />
-                {profile === ALL_APPS ? "Use default" : `Use ${profileName(settings, settings.config.profiles[profile]?.parent ?? ALL_APPS)}`}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+    <SidePanel label="What the control does">
+      <PanelHead
+        badge={slot === "left" ? <Icon name="info" className="size-4" /> : n}
+        eyebrow={eyebrow}
+        title={title}
+        scope={
+          slot !== "left" &&
+          slot !== "thumb-wheel" && (
+            <ScopeRow
+              settings={settings}
+              profile={profile}
+              kind={editing}
+              slot={key}
+              back={back}
+              busy={busy}
+              onReset={() => void run(null)}
+            />
+          )
+        }
+      />
 
       {gestures && (
         <div className="flex-none border-t border-line/6 px-4 pt-3 pb-3">
@@ -434,11 +380,7 @@ function Inspector({
         </div>
       )}
 
-      {error && (
-        <p role="alert" className="mx-4 mb-2 flex-none rounded-lg bg-acc/8 px-3 py-2 text-small text-acc-ink">
-          {error}
-        </p>
-      )}
+      <ErrorLine error={error} />
 
       {slot === "left" ? (
         <div className="px-4 pb-4">
@@ -470,7 +412,7 @@ function Inspector({
           />
         </div>
       )}
-    </aside>
+    </SidePanel>
   );
 }
 
@@ -478,17 +420,23 @@ function Inspector({
 export function Buttons({
   device,
   settings,
+  focus = {},
   onEdit,
   onNavigate,
 }: {
   device: Device;
   settings: Settings | null;
+  focus?: Focus;
   onEdit: (e: Edit) => Promise<void>;
-  onNavigate: (id: ScreenId) => void;
+  onNavigate: Navigate;
 }) {
   const model = modelFor(device);
-  const [selected, setSelected] = useState<Slot>(model.controls[0]?.slot ?? "left");
-  const [profile, setProfile] = useState<string>(ALL_APPS);
+  const [selected, setSelected] = useState<Slot>(
+    () => model.controls.find((c) => c.slot === focus.control)?.slot ?? model.controls[0]?.slot ?? "left",
+  );
+  const [profile, setProfile] = useState<string>(() =>
+    focus.profile && settings?.config.profiles[focus.profile] ? focus.profile : ALL_APPS,
+  );
   const inspector = useRef<HTMLDivElement>(null);
   // In the stacked (narrow) layout the inspector sits under the mouse, so
   // bring its top into view when a control is picked. In the wide layout it is

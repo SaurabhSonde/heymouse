@@ -203,6 +203,41 @@ pub enum Edit {
         slot: RingSlot,
         binding: Option<String>,
     },
+    /// One of the settings that hold for every app, by its dotted path in the
+    /// file, like `haptics.events.ring.on`. Only the paths in [`SETTINGS`]
+    /// can be set, and the value must have the type the file wants there.
+    Setting {
+        path: String,
+        value: serde_json::Value,
+    },
+}
+
+/// The settings outside profiles that the window may change.
+const SETTINGS: &[&str] = &["pointer", "scroll", "thumb_wheel", "haptics"];
+
+fn set_setting(config: &mut Config, path: &str, value: serde_json::Value) -> Result<(), String> {
+    let keys: Vec<&str> = path.split('.').collect();
+    if keys.len() < 2 || !SETTINGS.contains(&keys[0]) {
+        return Err(format!("\"{path}\" isn't a setting the window can change"));
+    }
+    let mut tree = serde_json::to_value(&*config).map_err(|e| e.to_string())?;
+    let (last, parents) = keys.split_last().expect("two keys or more");
+    let mut node = &mut tree;
+    for k in parents {
+        node = node
+            .get_mut(*k)
+            .filter(|n| n.is_object())
+            .ok_or_else(|| format!("there's no setting \"{path}\""))?;
+    }
+    let slot = node
+        .get_mut(*last)
+        .ok_or_else(|| format!("there's no setting \"{path}\""))?;
+    if slot.is_object() || slot.is_array() {
+        return Err(format!("\"{path}\" is a group, not one setting"));
+    }
+    *slot = value;
+    *config = serde_json::from_value(tree).map_err(|e| format!("{path}: {e}"))?;
+    Ok(())
 }
 
 fn parse(text: &str) -> Result<Binding, String> {
@@ -237,6 +272,13 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
         Edit::Button { profile, .. }
         | Edit::Gesture { profile, .. }
         | Edit::Ring { profile, .. } => profile.clone(),
+        Edit::Setting { path, value } => {
+            let mut next = config.clone();
+            set_setting(&mut next, path, value.clone())?;
+            next.validate().map_err(|e| e.to_string())?;
+            *config = next;
+            return Ok(());
+        }
     };
     let is_all = profile_id == ALL_APPS;
     let profile = config
@@ -287,6 +329,7 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
             let d = is_all.then(|| defaults.ring.get(&slot)).flatten();
             put(&mut profile.ring, slot, b, d);
         }
+        Edit::Setting { .. } => unreachable!("handled above"),
     }
     config.validate().map_err(|e| e.to_string())
 }
@@ -433,5 +476,64 @@ buttons = { back = "key:Ctrl+Z" }
         );
         assert_eq!(v["config"]["profiles"]["all"]["kind"], "all");
         assert_eq!(v["activeProfile"], "all");
+    }
+
+    fn setting(path: &str, value: serde_json::Value) -> Edit {
+        Edit::Setting {
+            path: path.into(),
+            value,
+        }
+    }
+
+    #[test]
+    fn settings_change_one_value() {
+        let mut c = Config::default();
+        apply(&mut c, setting("haptics.events.ring.on", false.into())).unwrap();
+        assert!(!c.haptics.events.ring.on);
+        apply(&mut c, setting("pointer.dpi", 1600.into())).unwrap();
+        assert_eq!(c.pointer.dpi, 1600);
+        apply(
+            &mut c,
+            setting("haptics.events.gesture.pattern", "buzz".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            c.haptics.events.gesture.pattern,
+            heymouse_config::HapticPattern::Buzz
+        );
+    }
+
+    #[test]
+    fn settings_refuse_bad_paths_and_values() {
+        let before = Config::default();
+        let mut c = before.clone();
+        for (path, value) in [
+            ("profiles.all.name", serde_json::json!("x")),
+            ("version", serde_json::json!(2)),
+            ("pointer", serde_json::json!({})),
+            ("haptics.events", serde_json::json!(1)),
+            ("pointer.nope", serde_json::json!(1)),
+            ("pointer.dpi", serde_json::json!("fast")),
+            ("pointer.dpi", serde_json::json!(40000)),
+            ("scroll.speed", serde_json::json!(0)),
+            ("haptics.events.ring.pattern", serde_json::json!("loud")),
+        ] {
+            assert!(
+                apply(&mut c, setting(path, value)).is_err(),
+                "{path} was taken"
+            );
+            assert_eq!(c, before, "{path} changed the config");
+        }
+    }
+
+    #[test]
+    fn setting_edit_reads_from_json() {
+        let e: Edit = serde_json::from_str(
+            r#"{"kind":"setting","path":"thumb_wheel.inverted","value":true}"#,
+        )
+        .unwrap();
+        let mut c = Config::default();
+        apply(&mut c, e).unwrap();
+        assert!(c.thumb_wheel.inverted);
     }
 }

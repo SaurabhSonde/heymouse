@@ -59,12 +59,23 @@ export type Profile = {
 };
 
 /** The settings file, as data. Bindings are in their text form, like `key:Ctrl+C`. */
+export type HapticPattern = "tick" | "double-tick" | "bump" | "buzz" | "ramp-up" | "heartbeat";
+export type HapticEventName = "ring" | "gesture" | "scroll_mode" | "low_battery" | "notifications";
 export type Config = {
   version: number;
   pointer: { dpi: number; acceleration: boolean };
-  scroll: Record<string, unknown>;
+  scroll: {
+    mode: "smartshift" | "ratchet" | "free";
+    smartshift_threshold: number;
+    natural: boolean;
+    speed: number;
+    smooth: boolean;
+  };
   thumb_wheel: { speed: number; inverted: boolean };
-  haptics: Record<string, unknown>;
+  haptics: {
+    strength: "off" | "subtle" | "medium" | "strong";
+    events: Record<HapticEventName, { on: boolean; pattern: HapticPattern }>;
+  };
   profiles: Record<string, Profile>;
 };
 
@@ -87,7 +98,9 @@ export type Settings = {
 export type Edit =
   | { kind: "button"; profile: string; slot: string; binding: string | null }
   | { kind: "gesture"; profile: string; slot: string; binding: string | null }
-  | { kind: "ring"; profile: string; slot: string; binding: string | null };
+  | { kind: "ring"; profile: string; slot: string; binding: string | null }
+  /** One setting that holds for every app, by its path in the file, like `haptics.events.ring.on`. */
+  | { kind: "setting"; path: string; value: string | number | boolean };
 
 export interface Backend {
   snapshot(): Promise<Snapshot>;
@@ -156,6 +169,14 @@ let demoSettings = demoSettingsJson as unknown as Settings;
 /** Roughly what the service does with an edit, for working on the design in a browser. */
 function demoEdit(s: Settings, e: Edit): Settings {
   const next: Settings = structuredClone(s);
+  if (e.kind === "setting") {
+    const keys = e.path.split(".");
+    const last = keys.pop()!;
+    let node = next.config as unknown as Record<string, unknown>;
+    for (const k of keys) node = node[k] as Record<string, unknown>;
+    node[last] = e.value;
+    return next;
+  }
   const key = e.kind === "button" ? "buttons" : e.kind === "gesture" ? "gestures" : "ring";
   const profile = next.config.profiles[e.profile];
   const map = (profile[key] ??= {});
