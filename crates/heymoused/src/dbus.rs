@@ -128,9 +128,7 @@ impl Daemon {
             app_id,
             site,
         };
-        let mut state = self.shared.lock();
-        if state.focus != focus {
-            state.focus = focus;
+        if self.shared.lock().set_focus(focus) {
             let _ = self.commands.send(Command::FocusChanged);
         }
         Ok(())

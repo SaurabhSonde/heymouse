@@ -90,6 +90,17 @@ impl State {
         }
     }
 
+    /// Records what a desktop bridge says is in front. Returns true if it
+    /// is different from before.
+    pub fn set_focus(&mut self, focus: Focus) -> bool {
+        if self.focus == focus {
+            false
+        } else {
+            self.focus = focus;
+            true
+        }
+    }
+
     pub fn upsert_device(&mut self, info: DeviceInfo) -> bool {
         match self.devices.iter_mut().find(|d| d.id == info.id) {
             Some(d) if *d == info => false,

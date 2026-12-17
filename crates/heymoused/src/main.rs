@@ -29,6 +29,8 @@ use std::process::ExitCode;
 mod dbus;
 #[cfg(target_os = "linux")]
 mod service;
+#[cfg(target_os = "linux")]
+mod x11_focus;
 
 fn usage() -> ExitCode {
     eprintln!("usage: heymoused [--config PATH] [--once]");
