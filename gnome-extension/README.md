@@ -1,0 +1,31 @@
+# HeyMouse GNOME Shell extension
+
+A small extension for GNOME Shell 46 to 50 (Ubuntu 24.04 and newer). It does two things for the HeyMouse service:
+
+- **Tells it which app is in front**, so per-app profiles work on Wayland. GNOME doesn't let other programs ask, so the extension sends the focused app's id (like `org.gnome.Terminal.desktop`) over the session bus. Nothing else: no window titles, no contents.
+- **Draws the action ring** at the pointer when the service asks, in the HeyMouse app's style, light or dark to match your desktop.
+
+It only talks to `app.heymouse.Daemon1` and never starts the service itself. If the service isn't running it waits quietly.
+
+## Install by hand
+
+The HeyMouse packages will install it for you. To try it from the repo:
+
+```sh
+gnome-extensions pack gnome-extension/heymouse@heymouse.app \
+  --extra-source=logic.js --extra-source=ring.js --force
+gnome-extensions install --force heymouse@heymouse.app.shell-extension.zip
+```
+
+Log out and back in (GNOME on Wayland only loads new extensions at login), then:
+
+```sh
+gnome-extensions enable heymouse@heymouse.app
+```
+
+## Tests
+
+- `node --test gnome-extension/tests/logic.test.mjs`: the placement and label rules.
+- `gnome-extension/tests/headless.sh`: starts a real GNOME Shell with no screen, a fake HeyMouse service and a test window, then checks focus reports and the ring, and saves screenshots to `ring-shots/`. Needs `gnome-shell`, `zenity` and a system bus.
+
+`tests/unsafe-mode@heymouse.test` is a helper for that script only (it lets the script take screenshots). Never install it on a real desktop.

@@ -1,0 +1,268 @@
+// The action ring overlay: eight slots around the pointer, drawn the way
+// the HeyMouse app design draws its ring. It never takes clicks or keys;
+// the service picks the slot from the mouse's movement and tells us which
+// one to light up.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {DIRECTIONS, RING, SIZES, placeRing, prefersDark, ringReach, slotAngle, slotCentre} from './logic.js';
+
+// Colours from the app design, as 0..1 RGB.
+const ORANGE = [1, 90 / 255, 31 / 255];
+const LIGHT = {base: [251, 251, 250], ink: [11, 11, 12]};
+const DARK = {base: [20, 20, 22], ink: [242, 242, 240]};
+const rgb = c => c.map(v => v / 255);
+
+// If the service goes quiet with the ring up (it crashed mid-press), the
+// ring closes by itself after this long.
+const STALE_MS = 15000;
+
+function roundedRect(cr, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    cr.newSubPath();
+    cr.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
+    cr.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+    cr.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+    cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+    cr.closePath();
+}
+
+export class Ring {
+    constructor() {
+        this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        this._labels = ['', '', '', '', '', '', '', ''];
+        this._slot = -1;
+        this._actor = null;
+        this._staleId = 0;
+    }
+
+    /** Opens the ring at the pointer with these eight labels. */
+    show(labels, title) {
+        this._build(labels, title);
+        const actor = this._actor;
+        const [px, py] = global.get_pointer();
+        const monitor = global.display.get_current_monitor();
+        const area = Main.layoutManager.getWorkAreaForMonitor(monitor);
+        const [cx, cy] = placeRing(px, py, ringReach(this._scale), area, RING.margin * this._scale);
+        actor.set_position(cx - this._size / 2, cy - this._size / 2);
+
+        Main.layoutManager.uiGroup.set_child_above_sibling(actor, null);
+        actor.show();
+        actor.remove_all_transitions();
+        actor.set({opacity: 0, scale_x: 0.94, scale_y: 0.94});
+        actor.ease({
+            opacity: 255, scale_x: 1, scale_y: 1,
+            duration: 180, mode: Clutter.AnimationMode.EASE_OUT_EXPO,
+        });
+        this._touch();
+    }
+
+    setTitle(title) {
+        if (this._title)
+            this._title.text = title || 'All apps';
+    }
+
+    /** Lights up slot `i`, or none with -1. */
+    highlight(i) {
+        if (!this._actor?.visible || i === this._slot)
+            return;
+        this._slot = i;
+        this._slots.forEach((s, n) => {
+            if (n === i)
+                s.add_style_pseudo_class('checked');
+            else
+                s.remove_style_pseudo_class('checked');
+        });
+        this._disc.queue_repaint();
+        this._touch();
+    }
+
+    /**
+     * Closes the ring. With `ran`, a lit slot shows for a moment as the
+     * one that ran before the ring fades.
+     */
+    hide(ran) {
+        this._clearStale();
+        const actor = this._actor;
+        if (!actor?.visible)
+            return;
+        const chosen = ran && this._slot >= 0;
+        if (chosen)
+            this._slots[this._slot].add_style_class_name('heymouse-ring-chosen');
+        actor.remove_all_transitions();
+        actor.ease({
+            opacity: 0, scale_x: 0.98, scale_y: 0.98,
+            delay: chosen ? 90 : 0,
+            duration: 140, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            // A new ring may have replaced this one meanwhile.
+            onStopped: () => {
+                if (this._actor === actor)
+                    actor.hide();
+            },
+        });
+        this._slot = -1;
+    }
+
+    destroy() {
+        this._clearStale();
+        this._actor?.destroy();
+        this._actor = null;
+        this._interface = null;
+    }
+
+    _touch() {
+        this._clearStale();
+        this._staleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STALE_MS, () => {
+            this._staleId = 0;
+            this.hide(false);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _clearStale() {
+        if (this._staleId) {
+            GLib.source_remove(this._staleId);
+            this._staleId = 0;
+        }
+    }
+
+    // Builds the actors fresh each time: it's cheap, and it picks up a
+    // change of scale, colour scheme or labels without bookkeeping.
+    _build(labels, title) {
+        this._actor?.destroy();
+        this._slot = -1;
+        this._labels = labels;
+        this._dark = prefersDark(this._interface.get_string('color-scheme'));
+        this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor * SIZES.M;
+        const size = Math.round(RING.diameter * this._scale);
+        this._size = size;
+        const c = size / 2;
+
+        const actor = new St.Widget({
+            style_class: `heymouse-ring${this._dark ? ' heymouse-ring-dark' : ''}`,
+            layout_manager: new Clutter.FixedLayout(),
+            width: size, height: size,
+            reactive: false,
+            visible: false,
+        });
+        actor.set_pivot_point(0.5, 0.5);
+
+        // The disc's area reaches past the ring so its shadow has room.
+        const pad = Math.round(RING.shadow * this._scale);
+        this._disc = new St.DrawingArea({width: size + 2 * pad, height: size + 2 * pad});
+        this._disc.set_position(-pad, -pad);
+        this._disc.connect('repaint', area => this._paint(area));
+        actor.add_child(this._disc);
+
+        this._slots = labels.map((label, i) => {
+            const slot = new St.BoxLayout({
+                style_class: `heymouse-ring-slot${label ? '' : ' heymouse-ring-empty'}`,
+                vertical: true,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            slot.add_child(new St.Label({style_class: 'heymouse-ring-dir', text: DIRECTIONS[i], x_align: Clutter.ActorAlign.CENTER}));
+            const name = new St.Label({style_class: 'heymouse-ring-name', text: label || 'Empty', x_align: Clutter.ActorAlign.CENTER});
+            name.clutter_text.ellipsize = 3; // Pango.EllipsizeMode.END
+            slot.add_child(name);
+            const w = Math.round(RING.slotWidth * this._scale);
+            const h = Math.round(RING.slotHeight * this._scale);
+            const [dx, dy] = slotCentre(i, this._scale);
+            slot.set_size(w, h);
+            slot.set_position(Math.round(c + dx - w / 2), Math.round(c + dy - h / 2));
+            actor.add_child(slot);
+            return slot;
+        });
+
+        const hubSize = Math.round(RING.hub * this._scale);
+        const hubText = new St.BoxLayout({vertical: true, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        hubText.add_child(new St.Label({style_class: 'heymouse-ring-eyebrow', text: 'Ring for', x_align: Clutter.ActorAlign.CENTER}));
+        this._title = new St.Label({style_class: 'heymouse-ring-title', text: title || 'All apps', x_align: Clutter.ActorAlign.CENTER});
+        this._title.clutter_text.ellipsize = 3;
+        hubText.add_child(this._title);
+        hubText.add_child(new St.Label({style_class: 'heymouse-ring-hint', text: 'Flick, then let go', x_align: Clutter.ActorAlign.CENTER}));
+        const hub = new St.Bin({style_class: 'heymouse-ring-hub', child: hubText});
+        hub.set_size(hubSize, hubSize);
+        hub.set_position(Math.round(c - hubSize / 2), Math.round(c - hubSize / 2));
+        actor.add_child(hub);
+
+        Main.layoutManager.uiGroup.add_child(actor);
+        this._actor = actor;
+    }
+
+    // The disc, its spokes, the lit sector and the dashed circle round
+    // the hub. Slots and hub are widgets on top, styled in stylesheet.css.
+    _paint(area) {
+        const cr = area.get_context();
+        const [w] = area.get_surface_size();
+        const k = w / (RING.diameter + 2 * RING.shadow);
+        const c = w / 2;
+        const {base, ink} = this._dark ? DARK : LIGHT;
+        const [br, bg, bb] = rgb(base);
+        const [ir, ig, ib] = rgb(ink);
+        const disc = RING.disc * k;
+
+        // A soft shadow under the disc, then the disc itself.
+        for (let i = 8; i > 0; i--) {
+            cr.arc(c, c + 8 * k, disc + i * 2 * k, 0, 2 * Math.PI);
+            cr.setSourceRGBA(0, 0, 0, (this._dark ? 0.07 : 0.022) * (1 - i / 9));
+            cr.fill();
+        }
+        cr.arc(c, c, disc, 0, 2 * Math.PI);
+        cr.setSourceRGBA(br, bg, bb, 0.98);
+        cr.fillPreserve();
+        cr.setLineWidth(1 * k);
+        cr.setSourceRGBA(ir, ig, ib, this._dark ? 0.12 : 0.08);
+        cr.stroke();
+
+        if (this._slot >= 0) {
+            const a = slotAngle(this._slot);
+            const half = 22.5 * Math.PI / 180;
+            const r1 = RING.sectorInner * k, r2 = RING.sectorOuter * k;
+            cr.newPath();
+            cr.arc(c, c, r2, a - half, a + half);
+            cr.arcNegative(c, c, r1, a + half, a - half);
+            cr.closePath();
+            cr.setSourceRGBA(...ORANGE, this._dark ? 0.16 : 0.09);
+            cr.fillPreserve();
+            cr.setSourceRGBA(...ORANGE, 0.4);
+            cr.setLineWidth(1 * k);
+            cr.stroke();
+        }
+
+        cr.setLineWidth(1 * k);
+        cr.setSourceRGBA(ir, ig, ib, this._dark ? 0.1 : 0.07);
+        for (let i = 0; i < 8; i++) {
+            const a = slotAngle(i) + 22.5 * Math.PI / 180;
+            cr.moveTo(c + RING.spokeInner * k * Math.cos(a), c + RING.spokeInner * k * Math.sin(a));
+            cr.lineTo(c + RING.spokeOuter * k * Math.cos(a), c + RING.spokeOuter * k * Math.sin(a));
+        }
+        cr.stroke();
+
+        cr.setDash([2 * k, 4 * k], 0);
+        cr.arc(c, c, RING.hubDash * k, 0, 2 * Math.PI);
+        cr.setSourceRGBA(ir, ig, ib, this._dark ? 0.12 : 0.08);
+        cr.stroke();
+        cr.setDash([], 0);
+
+        // The orange halo round the lit slot (6 px out from its card).
+        if (this._slot >= 0) {
+            const [dx, dy] = slotCentre(this._slot, k);
+            const halo = 6 * k;
+            const w2 = RING.slotWidth * k / 2 + halo, h2 = RING.slotHeight * k / 2 + halo;
+            roundedRect(cr, c + dx - w2, c + dy - h2, 2 * w2, 2 * h2, 12 * k + halo);
+            // Side slots stick out past the disc, so lay the base colour
+            // down first; the halo then looks the same over any window.
+            cr.setSourceRGB(br, bg, bb);
+            cr.fillPreserve();
+            cr.setSourceRGBA(...ORANGE, this._dark ? 0.24 : 0.18);
+            cr.fill();
+        }
+        cr.$dispose();
+    }
+}
