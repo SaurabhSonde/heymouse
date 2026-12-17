@@ -108,6 +108,78 @@ sleep 0.6
 shot ring-dark.png
 emit HideRing '[]'
 
+# A tapped ring stays open: the pointer lights a slot, a click picks it.
+centre() { # prints "cx cy" of the open ring
+    local x y w
+    IFS=, read -r _ _ x y w < <(ring_state | grep -o '"[^"]*"' | tr -d '"')
+    echo "$(( x + w / 2 )) $(( y + w / 2 ))"
+}
+pointer_to() { evaljs "globalThis.hmPointer.notify_absolute_motion(global.get_current_time() * 1000, $1, $2); 'moved'" >/dev/null; }
+click() {
+    evaljs "const C = imports.gi.Clutter; const t = global.get_current_time() * 1000; globalThis.hmPointer.notify_button(t, C.BUTTON_PRIMARY, C.ButtonState.PRESSED); globalThis.hmPointer.notify_button(t + 20000, C.BUTTON_PRIMARY, C.ButtonState.RELEASED); 'click'" >/dev/null
+}
+key() { # keyval name, e.g. Escape
+    evaljs "const C = imports.gi.Clutter; globalThis.hmKeys ??= C.get_default_backend().get_default_seat().create_virtual_device(C.InputDeviceType.KEYBOARD_DEVICE); const t = global.get_current_time() * 1000; hmKeys.notify_keyval(t, C.KEY_$1, C.KeyState.PRESSED); hmKeys.notify_keyval(t + 1000, C.KEY_$1, C.KeyState.RELEASED); 'key'" >/dev/null
+}
+picks() { grep -c '^pick ' "$log" || true; }
+closed() { case "$(ring_state)" in *"false,"*|*none*) return 0 ;; *) return 1 ;; esac; }
+
+pointer_to 640 400
+emit ShowRing "$labels"
+sleep 0.4
+emit PinRing '[]'
+sleep 0.3
+read -r cx cy < <(centre)
+pointer_to $(( cx + 120 )) "$cy"
+wait_for 3 grep -q '^hover 2$' "$log" || fail "no hover reported for the right slot"
+echo "ok: pinned ring lights the slot under the pointer"
+shot ring-pinned.png
+click
+wait_for 3 grep -q '^pick 2$' "$log" || fail "click on the right slot wasn't picked"
+sleep 0.5
+closed || fail "ring still up after a pick: $(ring_state)"
+echo "ok: click picked slot 2 and closed the ring"
+
+emit ShowRing "$labels"
+sleep 0.4
+emit PinRing '[]'
+sleep 0.3
+key Up
+wait_for 3 grep -q '^hover 0$' "$log" || fail "Up didn't light the top slot"
+key Escape
+wait_for 3 grep -q '^pick -1$' "$log" || fail "Escape didn't close the ring with nothing picked"
+sleep 0.5
+closed || fail "ring still up after Escape"
+echo "ok: keys light slots, Escape closes with nothing picked"
+
+emit ShowRing "$labels"
+sleep 0.4
+emit PinRing '[]'
+sleep 0.3
+read -r cx cy < <(centre)
+pointer_to "$cx" "$cy"
+click
+wait_for 3 sh -c "[ \$(grep -c '^pick -1$' '$log') -ge 2 ]" || fail "a click in the middle didn't close the ring"
+sleep 0.5
+closed || fail "ring still up after a click in the middle"
+echo "ok: a click in the middle closes with nothing picked"
+
+before=$(picks)
+emit ShowRing "$labels"
+sleep 0.4
+emit PinRing '[]'
+sleep 0.3
+emit HideRing '[]'
+sleep 0.6
+closed || fail "pinned ring stayed up after HideRing"
+[ "$(picks)" = "$before" ] || fail "HideRing on a pinned ring reported a pick"
+# The pointer must be free again: a click now goes nowhere near the ring.
+pointer_to 100 100
+click
+sleep 0.3
+[ "$(picks)" = "$before" ] || fail "a click after the ring closed still reached it"
+echo "ok: another press closes a pinned ring and frees the pointer"
+
 # The ring must give up if the service vanishes mid-press.
 emit ShowRing "$labels"
 sleep 0.4

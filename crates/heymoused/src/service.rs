@@ -288,6 +288,44 @@ fn handle_report(node: &mut OpenNode, report: &Report, input: &mut Input, news: 
     node.pending.extend(dev.take_events());
 }
 
+/// Passes a pick or hover from the ring overlay to the mouse whose ring is
+/// pinned open, and does what it asks.
+fn pinned_ring(
+    nodes: &mut BTreeMap<PathBuf, OpenNode>,
+    input: &mut Input,
+    news: &mut News,
+    cmd: &Command,
+) {
+    for node in nodes.values_mut() {
+        let long_only = node.info.long_only();
+        let short = node.short_name();
+        for (slot, b) in node.buttons.iter_mut() {
+            if !b.ring_pinned() {
+                continue;
+            }
+            let outputs = match cmd {
+                Command::RingPick(pick) => b.ring_pick(*pick),
+                Command::RingHover(s) => b.ring_hover(*s),
+                _ => return,
+            };
+            let mut dev = Device::new(&mut node.hidraw, *slot).with_long_only(long_only);
+            let lines = run_outputs(
+                outputs,
+                &mut dev,
+                input.runner.as_mut(),
+                &mut b.haptics,
+                &mut news.ring,
+            );
+            for line in lines {
+                println!("{short}/{slot}: {line}");
+            }
+            node.pending.extend(dev.take_events());
+            // Only one ring is open at a time.
+            return;
+        }
+    }
+}
+
 /// Picks the profile again after the focus or the settings changed.
 fn refresh_profile(shared: &Shared, news: &mut News) {
     let mut state = shared.lock();
@@ -552,6 +590,9 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                             retarget_buttons(&mut nodes, &shared, &mut input);
                         }
                     }
+                }
+                Command::RingPick(_) | Command::RingHover(_) => {
+                    pinned_ring(&mut nodes, &mut input, &mut news, &cmd);
                 }
             }
         }

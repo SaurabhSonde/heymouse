@@ -3,7 +3,11 @@
 // Two jobs, both small:
 // 1. Tell the HeyMouse service which app is in front, so per-app profiles
 //    work on Wayland, where no other program may ask the compositor.
-// 2. Draw the action ring at the pointer when the service asks.
+// 2. Draw the action ring at the pointer when the service asks. When the
+//    ring button is tapped rather than held, the ring stays open and the
+//    extension tells the service which slot was clicked (or that it was
+//    closed with nothing picked), and when the pointer moves onto a slot,
+//    so the mouse can tick.
 //
 // It only talks to the HeyMouse service on the session bus
 // (app.heymouse.Daemon1). It sends the focused app's id and nothing else:
@@ -23,6 +27,9 @@ const BUS_NAME = 'app.heymouse.Daemon1';
 const OBJECT_PATH = '/app/heymouse/Daemon1';
 const INTERFACE = 'app.heymouse.Daemon1';
 const SOURCE = 'gnome-shell';
+// After the ring lets go of the pointer, wait this long before the service
+// runs the pick, so the window underneath has the keyboard again.
+const PICK_DELAY_MS = 40;
 
 export default class HeyMouseExtension extends Extension {
     enable() {
@@ -31,6 +38,7 @@ export default class HeyMouseExtension extends Extension {
         this._lastSent = null;
         this._ring = new Ring();
         this._signalIds = [];
+        this._pickId = 0;
 
         this._watchId = Gio.bus_watch_name_on_connection(
             this._bus, BUS_NAME, Gio.BusNameWatcherFlags.NONE,
@@ -62,7 +70,9 @@ export default class HeyMouseExtension extends Extension {
             const [slot] = params.deep_unpack();
             this._ring.highlight(slotIndex(slot));
         });
-        subscribe('HideRing', () => this._ring.hide(true));
+        subscribe('PinRing', () => this._pinRing());
+        // A pinned ring closed from outside (another press) ran nothing.
+        subscribe('HideRing', () => this._ring.hide(!this._ring.pinned));
     }
 
     disable() {
@@ -78,6 +88,10 @@ export default class HeyMouseExtension extends Extension {
         if (this._watchId) {
             Gio.bus_unwatch_name(this._watchId);
             this._watchId = 0;
+        }
+        if (this._pickId) {
+            GLib.source_remove(this._pickId);
+            this._pickId = 0;
         }
         this._ring?.destroy();
         this._ring = null;
@@ -117,6 +131,20 @@ export default class HeyMouseExtension extends Extension {
             const [, name] = reply.deep_unpack();
             this._ring?.setTitle(name);
         });
+    }
+
+    _pinRing() {
+        this._ring.pin(
+            slot => this._call('RingHover', new GLib.Variant('(i)', [slot]), null),
+            slot => {
+                if (this._pickId)
+                    GLib.source_remove(this._pickId);
+                this._pickId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PICK_DELAY_MS, () => {
+                    this._pickId = 0;
+                    this._call('RingPick', new GLib.Variant('(i)', [slot]), null);
+                    return GLib.SOURCE_REMOVE;
+                });
+            });
     }
 
     _call(method, params, onReply) {

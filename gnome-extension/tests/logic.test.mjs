@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
     DIRECTIONS, slotCentre, placeRing, ringReach, ringLabels, slotIndex, appIdFor, prefersDark, RING,
+    pickSlot, slotForKey,
 } from '../heymouse@heymouse.app/logic.js';
 
 const near = (a, b) => Math.abs(a - b) < 1e-6;
@@ -68,4 +69,40 @@ test('dark follows the colour scheme', () => {
     assert.equal(prefersDark('prefer-dark'), true);
     assert.equal(prefersDark('default'), false);
     assert.equal(prefersDark('prefer-light'), false);
+});
+
+test('a pinned ring picks the slot the pointer points at', () => {
+    for (let i = 0; i < 8; i++) {
+        const [x, y] = slotCentre(i);
+        assert.equal(pickSlot(x, y), i);
+        const [x2, y2] = slotCentre(i, 2);
+        assert.equal(pickSlot(x2, y2, -1, 2), i);
+    }
+});
+
+test('the hub and the space past the ring pick nothing', () => {
+    assert.equal(pickSlot(0, 0), -1);
+    assert.equal(pickSlot(0, -(RING.hub / 2 - 1)), -1);
+    assert.equal(pickSlot(0, -(RING.hub / 2 + 1)), 0);
+    assert.equal(pickSlot(600, 0), -1);
+    assert.equal(pickSlot(0, -400), -1);
+});
+
+test('a lit slot stays lit just past its border', () => {
+    const at = deg => [100 * Math.sin(deg * Math.PI / 180), -100 * Math.cos(deg * Math.PI / 180)];
+    assert.equal(pickSlot(...at(25)), 1);
+    assert.equal(pickSlot(...at(25), 0), 0);
+    assert.equal(pickSlot(...at(30), 0), 1);
+    // Inside the hub's edge, a lit slot holds a little longer.
+    assert.equal(pickSlot(0, -(RING.hub / 2 - 3), 0), 0);
+});
+
+test('keys move round the ring', () => {
+    assert.equal(slotForKey('Up'), 0);
+    assert.equal(slotForKey('Left', 3), 6);
+    assert.equal(slotForKey('Tab'), 0);
+    assert.equal(slotForKey('Tab', 7), 0);
+    assert.equal(slotForKey('BackTab', 0), 7);
+    assert.equal(slotForKey('BackTab'), 7);
+    assert.equal(slotForKey('a', 2), -1);
 });

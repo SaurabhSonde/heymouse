@@ -137,6 +137,21 @@ impl SlotButtons {
         }
     }
 
+    /// Whether this mouse's ring is pinned open.
+    pub fn ring_pinned(&self) -> bool {
+        self.engine.ring_pinned()
+    }
+
+    /// See [`Buttons::ring_pick`].
+    pub fn ring_pick(&mut self, slot: Option<usize>) -> Vec<Output> {
+        self.engine.ring_pick(slot)
+    }
+
+    /// See [`Buttons::ring_hover`].
+    pub fn ring_hover(&self, slot: usize) -> Vec<Output> {
+        self.engine.ring_hover(slot)
+    }
+
     /// Lets go of everything, for when the mouse sleeps or goes away. The
     /// mouse has already dropped its diversions then.
     pub fn forget(&mut self) -> Vec<Output> {
@@ -176,6 +191,8 @@ pub enum RingSignal {
     Show(Vec<String>),
     /// A slot to light, or -1 for none.
     Highlight(i32),
+    /// The ring stays open for picking with the pointer.
+    Pin,
     Hide,
 }
 
@@ -186,6 +203,7 @@ pub fn ring_signal(out: &Output) -> Option<RingSignal> {
         Output::HighlightRing(slot) => {
             RingSignal::Highlight(slot.and_then(|s| i32::try_from(s).ok()).unwrap_or(-1))
         }
+        Output::PinRing => RingSignal::Pin,
         Output::HideRing => RingSignal::Hide,
         _ => return None,
     })
@@ -300,7 +318,10 @@ pub fn run_outputs<T: Transport, S: InputSink>(
                 Ok(None)
             }
             // Taken out above.
-            (Output::ShowRing(_) | Output::HighlightRing(_) | Output::HideRing, _) => Ok(None),
+            (
+                Output::ShowRing(_) | Output::HighlightRing(_) | Output::PinRing | Output::HideRing,
+                _,
+            ) => Ok(None),
         };
         match sent {
             Ok(Some(Some(effect))) => lines.extend(effect_line(effect)),

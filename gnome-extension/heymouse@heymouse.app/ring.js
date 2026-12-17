@@ -1,16 +1,24 @@
 // The action ring overlay: eight slots around the pointer, drawn the way
-// the HeyMouse app design draws its ring. It never takes clicks or keys;
-// the service picks the slot from the mouse's movement and tells us which
-// one to light up.
+// the HeyMouse app design draws its ring.
+//
+// Held open (the button is down), it takes no clicks or keys: the service
+// picks the slot from the mouse's movement and tells us which one to
+// light up. Pinned open (the button was tapped), it takes the pointer and
+// keyboard until a choice is made: moving the pointer lights a slot, a
+// click on it picks it, and Escape or a click in the middle or outside
+// closes the ring with nothing run.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {DIRECTIONS, RING, SIZES, placeRing, prefersDark, ringReach, slotAngle, slotCentre} from './logic.js';
+import {
+    DIRECTIONS, RING, SIZES, pickSlot, placeRing, prefersDark, ringReach, slotAngle, slotCentre, slotForKey,
+} from './logic.js';
 
 // Colours from the app design, as 0..1 RGB.
 const ORANGE = [1, 90 / 255, 31 / 255];
@@ -21,6 +29,11 @@ const rgb = c => c.map(v => v / 255);
 // If the service goes quiet with the ring up (it crashed mid-press), the
 // ring closes by itself after this long.
 const STALE_MS = 15000;
+// A pinned ring left alone this long closes with nothing run.
+const PINNED_MS = 60000;
+
+const HINT_HELD = 'Flick, then let go';
+const HINT_PINNED = 'Click one, or Esc';
 
 function roundedRect(cr, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
@@ -39,6 +52,12 @@ export class Ring {
         this._slot = -1;
         this._actor = null;
         this._staleId = 0;
+        this._pin = null;
+    }
+
+    /** Whether the ring is pinned open, waiting for a click. */
+    get pinned() {
+        return this._pin !== null;
     }
 
     /** Opens the ring at the pointer with these eight labels. */
@@ -50,6 +69,7 @@ export class Ring {
         const area = Main.layoutManager.getWorkAreaForMonitor(monitor);
         const [cx, cy] = placeRing(px, py, ringReach(this._scale), area, RING.margin * this._scale);
         actor.set_position(cx - this._size / 2, cy - this._size / 2);
+        this._centre = [cx, cy];
 
         Main.layoutManager.uiGroup.set_child_above_sibling(actor, null);
         actor.show();
@@ -65,6 +85,116 @@ export class Ring {
     setTitle(title) {
         if (this._title)
             this._title.text = title || 'All apps';
+    }
+
+    /**
+     * Keeps the open ring up after the button was let go, and takes the
+     * pointer and keyboard so a slot can be clicked. `onHover(i)` runs
+     * when the pointer moves onto slot `i`. `onDone(i)` runs once, after
+     * the ring has let go of the pointer: with the slot picked, or -1 when
+     * it closed with nothing picked. Returns false when the ring isn't up
+     * or Shell wouldn't hand over the pointer; the ring is then closed and
+     * `onDone(-1)` has run.
+     */
+    pin(onHover, onDone) {
+        if (this._pin)
+            this._unpin();
+        if (!this._actor?.visible) {
+            onDone(-1);
+            return false;
+        }
+        const catcher = new Clutter.Actor({reactive: true, x: 0, y: 0});
+        catcher.add_constraint(new Clutter.BindConstraint({
+            source: global.stage, coordinate: Clutter.BindCoordinate.SIZE,
+        }));
+        Main.layoutManager.uiGroup.add_child(catcher);
+        Main.layoutManager.uiGroup.set_child_below_sibling(catcher, this._actor);
+
+        const grab = Main.pushModal(catcher, {actionMode: Shell.ActionMode.POPUP});
+        this._pin = {catcher, grab, onHover, onDone};
+        if (grab.get_seat_state() !== Clutter.GrabState.ALL) {
+            // Something else holds the pointer (a menu, the lock screen).
+            this._finish(-1);
+            return false;
+        }
+        // Shell puts the old focus back when the grab ends.
+        catcher.grab_key_focus();
+        catcher.connect('motion-event', (_a, event) => {
+            this._pointAt(...event.get_coords());
+            return Clutter.EVENT_STOP;
+        });
+        // Picks happen on release, so the app underneath never sees half
+        // a click.
+        catcher.connect('button-press-event', () => Clutter.EVENT_STOP);
+        catcher.connect('button-release-event', (_a, event) => {
+            this._pointAt(...event.get_coords());
+            this._finish(this._slot);
+            return Clutter.EVENT_STOP;
+        });
+        catcher.connect('scroll-event', () => Clutter.EVENT_STOP);
+        catcher.connect('key-press-event', (_a, event) => {
+            const sym = event.get_key_symbol();
+            if (sym === Clutter.KEY_Escape) {
+                this._finish(-1);
+            } else if ([Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_space].includes(sym)) {
+                this._finish(this._slot);
+            } else {
+                const name = {
+                    [Clutter.KEY_Up]: 'Up', [Clutter.KEY_Right]: 'Right',
+                    [Clutter.KEY_Down]: 'Down', [Clutter.KEY_Left]: 'Left',
+                    [Clutter.KEY_Tab]: 'Tab', [Clutter.KEY_ISO_Left_Tab]: 'BackTab',
+                }[sym];
+                const i = name ? slotForKey(name, this._slot) : -1;
+                if (i >= 0)
+                    this._light(i);
+            }
+            return Clutter.EVENT_STOP;
+        });
+
+        if (this._hint)
+            this._hint.text = HINT_PINNED;
+        // Light whatever the pointer already points at.
+        this._pointAt(...global.get_pointer());
+        this._touch();
+        return true;
+    }
+
+    _pointAt(x, y) {
+        const [cx, cy] = this._centre;
+        this._light(pickSlot(x - cx, y - cy, this._slot, this._scale));
+    }
+
+    _light(i) {
+        if (i === this._slot)
+            return;
+        this.highlight(i);
+        if (i >= 0)
+            this._pin?.onHover(i);
+    }
+
+    // Lets go of the pointer and closes the ring, showing `slot` as the
+    // one picked, then tells the caller.
+    _finish(slot) {
+        const pin = this._unpin();
+        if (!pin)
+            return;
+        if (slot !== this._slot)
+            this.highlight(slot);
+        this.hide(slot >= 0);
+        pin.onDone(slot);
+    }
+
+    // Drops the grab and the catcher; returns what pin() was given.
+    _unpin() {
+        const pin = this._pin;
+        if (!pin)
+            return null;
+        this._pin = null;
+        Main.popModal(pin.grab);
+        pin.catcher.destroy();
+        if (this._hint)
+            this._hint.text = HINT_HELD;
+        return pin;
     }
 
     /** Lights up slot `i`, or none with -1. */
@@ -87,6 +217,10 @@ export class Ring {
      * one that ran before the ring fades.
      */
     hide(ran) {
+        // Closed from outside while pinned (another press, the service
+        // went away): the service already knows, so no onDone.
+        if (this._unpin())
+            ran = false;
         this._clearStale();
         const actor = this._actor;
         if (!actor?.visible)
@@ -109,6 +243,7 @@ export class Ring {
     }
 
     destroy() {
+        this._unpin();
         this._clearStale();
         this._actor?.destroy();
         this._actor = null;
@@ -117,9 +252,12 @@ export class Ring {
 
     _touch() {
         this._clearStale();
-        this._staleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STALE_MS, () => {
+        this._staleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._pin ? PINNED_MS : STALE_MS, () => {
             this._staleId = 0;
-            this.hide(false);
+            if (this._pin)
+                this._finish(-1);
+            else
+                this.hide(false);
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -134,6 +272,7 @@ export class Ring {
     // Builds the actors fresh each time: it's cheap, and it picks up a
     // change of scale, colour scheme or labels without bookkeeping.
     _build(labels, title) {
+        this._unpin();
         this._actor?.destroy();
         this._slot = -1;
         this._labels = labels;
@@ -185,7 +324,8 @@ export class Ring {
         this._title = new St.Label({style_class: 'heymouse-ring-title', text: title || 'All apps', x_align: Clutter.ActorAlign.CENTER});
         this._title.clutter_text.ellipsize = 3;
         hubText.add_child(this._title);
-        hubText.add_child(new St.Label({style_class: 'heymouse-ring-hint', text: 'Flick, then let go', x_align: Clutter.ActorAlign.CENTER}));
+        this._hint = new St.Label({style_class: 'heymouse-ring-hint', text: HINT_HELD, x_align: Clutter.ActorAlign.CENTER});
+        hubText.add_child(this._hint);
         const hub = new St.Bin({style_class: 'heymouse-ring-hub', child: hubText});
         hub.set_size(hubSize, hubSize);
         hub.set_position(Math.round(c - hubSize / 2), Math.round(c - hubSize / 2));

@@ -11,6 +11,9 @@ const XML = `<node><interface name="app.heymouse.Daemon1">
   <method name="Emit"><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
   <signal name="ShowRing"><arg type="as"/></signal>
   <signal name="HighlightRingSlot"><arg type="i"/></signal>
+  <method name="RingPick"><arg type="i" direction="in"/></method>
+  <method name="RingHover"><arg type="i" direction="in"/></method>
+  <signal name="PinRing"/>
   <signal name="HideRing"/>
 </interface></node>`;
 
@@ -23,8 +26,14 @@ const impl = {
     GetActiveProfile() {
         return ['term', 'Terminal'];
     },
+    RingPick(slot) {
+        print(`pick ${slot}`);
+    },
+    RingHover(slot) {
+        print(`hover ${slot}`);
+    },
     Emit(name, json) {
-        const sig = {ShowRing: '(as)', HighlightRingSlot: '(i)', HideRing: null}[name];
+        const sig = {ShowRing: '(as)', HighlightRingSlot: '(i)', PinRing: null, HideRing: null}[name];
         const body = sig ? new GLib.Variant(sig, JSON.parse(json)) : null;
         exported.emit_signal(name, body);
     },

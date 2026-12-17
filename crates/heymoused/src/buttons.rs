@@ -152,6 +152,10 @@ pub enum Output {
     /// Light this ring slot, or none when the pointer is back at the
     /// centre.
     HighlightRing(Option<usize>),
+    /// Keep the ring open after the button came up, for picking with the
+    /// pointer. The overlay reports the pick back (see
+    /// [`Buttons::ring_pick`]).
+    PinRing,
     /// Close the ring. A lit slot shows as the one that ran.
     HideRing,
     /// Play this pattern on the mouse's haptic motor.
@@ -182,6 +186,15 @@ pub struct Buttons {
     ring: RingTracker,
     /// The button holding the ring open right now, if any.
     ring_button: Option<u16>,
+    /// Whether the mouse lit a slot during this hold. A hold that never
+    /// did is a tap, which pins the ring open.
+    ring_wandered: bool,
+    /// The ring stays open after a tap until a slot is picked with the
+    /// pointer or it is closed.
+    ring_pinned: bool,
+    /// A button whose press closed a pinned ring; its release does
+    /// nothing.
+    ring_swallow: Option<u16>,
     /// The tick to play as the ring opens and moves between slots, if the
     /// settings want one.
     ring_tick: Option<HapticPattern>,
@@ -198,6 +211,9 @@ impl Buttons {
             ring_slots: Vec::new(),
             ring: RingTracker::new(RingSettings::default()),
             ring_button: None,
+            ring_wandered: false,
+            ring_pinned: false,
+            ring_swallow: None,
             ring_tick: None,
         };
         b.load(config, profile);
@@ -235,10 +251,37 @@ impl Buttons {
             .collect()
     }
 
-    /// Whether the action ring is open.
+    /// Whether the action ring is open, held or pinned.
     #[cfg(test)]
     pub fn ring_open(&self) -> bool {
-        self.ring_button.is_some()
+        self.ring_button.is_some() || self.ring_pinned
+    }
+
+    /// Whether the ring is pinned open, waiting for a pick.
+    pub fn ring_pinned(&self) -> bool {
+        self.ring_pinned
+    }
+
+    /// The overlay says which slot was picked with the pointer on a pinned
+    /// ring, or that it was closed (`None`). Runs the slot. Does nothing
+    /// unless the ring is pinned, so nothing can run a slot on its own.
+    pub fn ring_pick(&mut self, slot: Option<usize>) -> Vec<Output> {
+        if !std::mem::take(&mut self.ring_pinned) {
+            return Vec::new();
+        }
+        match slot {
+            Some(i) => self.run_slot(i),
+            None => Vec::new(),
+        }
+    }
+
+    /// The pointer moved onto a slot of a pinned ring: a tick.
+    pub fn ring_hover(&self, slot: usize) -> Vec<Output> {
+        if self.ring_pinned && slot < RING_SLOTS {
+            self.ring_tick.map(Output::Haptic).into_iter().collect()
+        } else {
+            Vec::new()
+        }
     }
 
     /// What each button the profile changes does.
@@ -262,7 +305,9 @@ impl Buttons {
             .into_iter()
             .map(Output::Release)
             .collect();
-        if self.ring_button.take().is_some() {
+        self.ring_swallow = None;
+        let pinned = std::mem::take(&mut self.ring_pinned);
+        if self.ring_button.take().is_some() || pinned {
             // Closed without running anything.
             self.ring.cancel();
             out.push(Output::HighlightRing(None));
@@ -286,29 +331,42 @@ impl Buttons {
     }
 
     fn busy(&self) -> bool {
-        self.gesture_button.is_some() || self.ring_button.is_some()
+        self.gesture_button.is_some() || self.ring_button.is_some() || self.ring_pinned
     }
 
     fn open_ring(&mut self, cid: u16) -> Vec<Output> {
         self.ring_button = Some(cid);
+        self.ring_wandered = false;
         self.ring.open();
         let mut out = vec![Output::ShowRing(self.ring_labels())];
         out.extend(self.ring_tick.map(Output::Haptic));
         out
     }
 
+    /// The ring's button came up. A flick runs the slot it ended on; a
+    /// tap pins the ring open; anything else (out to a slot and back to
+    /// the middle) closes it without running anything.
     fn close_ring(&mut self) -> Vec<Output> {
         self.ring_button = None;
         let picked = self.ring.release();
+        if picked.is_none() && !self.ring_wandered {
+            self.ring_pinned = true;
+            return vec![Output::PinRing];
+        }
         let mut out = vec![Output::HideRing];
         if let Some(slot) = picked {
-            let binding = self.ring_slots.get(slot).and_then(Option::as_ref);
-            // A slot can't open the ring again: it is closing.
-            if binding != Some(&Binding::Action(Action::OpenRing)) {
-                out.extend(self.fire(binding));
-            }
+            out.extend(self.run_slot(slot));
         }
         out
+    }
+
+    fn run_slot(&self, slot: usize) -> Vec<Output> {
+        let binding = self.ring_slots.get(slot).and_then(Option::as_ref);
+        // A slot can't open the ring again: it is closing.
+        if binding == Some(&Binding::Action(Action::OpenRing)) {
+            return Vec::new();
+        }
+        self.fire(binding)
     }
 
     pub fn edge(&mut self, edge: ButtonEdge) -> Vec<Output> {
@@ -316,6 +374,12 @@ impl Buttons {
             ButtonEdge::Pressed(cid) => match self.bindings.get(&cid) {
                 // One ring or gesture at a time; a second button bound to
                 // either does nothing while the first is held.
+                // Pressing the ring's button again closes a pinned ring.
+                Some(Binding::Action(Action::OpenRing)) if self.ring_pinned => {
+                    self.ring_pinned = false;
+                    self.ring_swallow = Some(cid);
+                    vec![Output::HideRing]
+                }
                 Some(Binding::Action(Action::OpenRing)) if !self.busy() => self.open_ring(cid),
                 Some(Binding::Action(Action::OpenRing)) => Vec::new(),
                 Some(Binding::Action(a)) => {
@@ -332,6 +396,10 @@ impl Buttons {
                 _ => Vec::new(),
             },
             ButtonEdge::Released(cid) => {
+                if self.ring_swallow == Some(cid) {
+                    self.ring_swallow = None;
+                    return Vec::new();
+                }
                 if self.ring_button == Some(cid) {
                     return self.close_ring();
                 }
@@ -356,6 +424,7 @@ impl Buttons {
         if self.ring_button.is_some() {
             return match self.ring.motion(dx, dy) {
                 Some(slot) => {
+                    self.ring_wandered |= slot.is_some();
                     let mut out = vec![Output::HighlightRing(slot)];
                     // A tick for each slot entered, none for the centre.
                     if slot.is_some() {
@@ -570,6 +639,59 @@ buttons = { back = "key:Alt+Left" }
     }
 
     #[test]
+    fn a_tap_pins_the_ring_until_a_pick() {
+        let c = config("");
+        let mut b = Buttons::new(&c, ALL_APPS);
+        b.edge(Pressed(HAPTIC_PANEL));
+        // A little wobble inside the dead zone is still a tap.
+        assert_eq!(b.motion(3, -3), []);
+        assert_eq!(b.edge(Released(HAPTIC_PANEL)), [Output::PinRing]);
+        assert!(b.ring_pinned());
+        // Hovering a slot ticks; picking runs it and unpins.
+        assert_eq!(b.ring_hover(5), [tick()]);
+        assert_eq!(b.ring_hover(8), []);
+        // Gestures wait while the ring is pinned.
+        assert_eq!(b.edge(Pressed(GESTURE)), []);
+        assert_eq!(b.edge(Released(GESTURE)), []);
+        assert_eq!(
+            b.ring_pick(Some(5)),
+            [Output::Tap("key:Ctrl+C".parse().unwrap())]
+        );
+        assert!(!b.ring_open());
+        // A pick with nothing pinned does nothing, so nothing else can run
+        // a slot.
+        assert_eq!(b.ring_pick(Some(5)), []);
+        assert_eq!(b.ring_hover(5), []);
+    }
+
+    #[test]
+    fn a_pinned_ring_closes_on_cancel_or_another_press() {
+        let c = config("");
+        let mut b = Buttons::new(&c, ALL_APPS);
+        b.edge(Pressed(HAPTIC_PANEL));
+        b.edge(Released(HAPTIC_PANEL));
+        assert_eq!(b.ring_pick(None), []);
+        assert!(!b.ring_open());
+
+        b.edge(Pressed(HAPTIC_PANEL));
+        b.edge(Released(HAPTIC_PANEL));
+        assert_eq!(b.edge(Pressed(HAPTIC_PANEL)), [Output::HideRing]);
+        assert!(!b.ring_open());
+        // That press's release doesn't open or pin anything.
+        assert_eq!(b.edge(Released(HAPTIC_PANEL)), []);
+        assert!(!b.ring_open());
+        // The next tap pins again.
+        b.edge(Pressed(HAPTIC_PANEL));
+        assert_eq!(b.edge(Released(HAPTIC_PANEL)), [Output::PinRing]);
+        // And a profile switch closes it.
+        assert_eq!(
+            b.set_profile(&c, ALL_APPS),
+            [Output::HighlightRing(None), Output::HideRing]
+        );
+        assert_eq!(b.ring_pick(Some(0)), []);
+    }
+
+    #[test]
     fn letting_go_at_the_centre_runs_nothing() {
         let c = config("");
         let mut b = Buttons::new(&c, ALL_APPS);
@@ -613,6 +735,9 @@ ring = { up = "key:Ctrl+Alt+M", right = "none", left = "ring" }
         assert_eq!(moved, [Output::HighlightRing(Some(6))]);
         // A slot bound to the ring itself just closes it.
         assert_eq!(b.edge(Released(GESTURE)), [Output::HideRing]);
+        b.edge(Pressed(GESTURE));
+        b.edge(Released(GESTURE));
+        assert_eq!(b.ring_pick(Some(6)), []);
     }
 
     #[test]

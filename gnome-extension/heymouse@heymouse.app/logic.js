@@ -82,6 +82,46 @@ export function ringLabels(labels) {
     return out;
 }
 
+/**
+ * Which slot a pointer at (dx, dy) from the ring's centre points at, for
+ * a ring left open by a tap. `cur` is the slot lit now (-1 for none), so
+ * the pick stays put near a border instead of flickering. Returns -1 in
+ * the hub (clicking there closes the ring) and past the ring's edge
+ * (clicking out there closes it too). Same maths as the landing page's
+ * demo ring, with 0 straight up and going clockwise.
+ */
+export function pickSlot(dx, dy, cur = -1, scale = 1) {
+    const dist = Math.hypot(dx, dy);
+    const hub = RING.hub / 2 * scale;
+    if (dist < (cur >= 0 ? hub - 6 * scale : hub))
+        return -1;
+    if (dist > ringReach(scale)[0] + RING.margin * 2 * scale)
+        return -1;
+    const a = (Math.atan2(dy, dx) * 180 / Math.PI + 90 + 360) % 360;
+    if (cur >= 0 && cur < 8) {
+        const off = Math.abs(((a - cur * 45) % 360 + 540) % 360 - 180);
+        if (off <= 22.5 + 6)
+            return cur;
+    }
+    return Math.floor(((a + 22.5) % 360) / 45);
+}
+
+/**
+ * The slot an arrow key goes to: Up, Right, Down and Left light the slot
+ * that way; Tab and Shift+Tab step round the ring. -1 for any other key.
+ */
+export function slotForKey(key, cur = -1) {
+    switch (key) {
+    case 'Up': return 0;
+    case 'Right': return 2;
+    case 'Down': return 4;
+    case 'Left': return 6;
+    case 'Tab': return cur < 0 ? 0 : (cur + 1) % 8;
+    case 'BackTab': return cur < 0 ? 7 : (cur + 7) % 8;
+    default: return -1;
+    }
+}
+
 /** A slot index from the service, or -1 when it isn't one. */
 export function slotIndex(n) {
     return Number.isInteger(n) && n >= 0 && n < 8 ? n : -1;

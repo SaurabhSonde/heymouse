@@ -29,10 +29,18 @@
 //! - `ShowRing(as)`: open the ring at the pointer. Eight labels, the first
 //!   for the top slot and then clockwise; an empty label is an empty slot.
 //! - `HighlightRingSlot(i)`: light slot 0 to 7, or none with -1.
+//! - `PinRing()`: the ring's button was tapped, so the ring stays open.
+//!   The extension takes the pointer and keyboard until a slot is picked
+//!   or the ring is closed, and reports which with `RingPick`.
 //! - `HideRing()`: close it. If a slot is lit, the extension shows it as
 //!   the one that ran.
 //!
-//! The service sends the ring signals once the action ring (#15) is in.
+//! For a pinned ring, the extension calls:
+//! - `RingHover(i)`: the pointer moved onto slot 0 to 7 (a haptic tick).
+//! - `RingPick(i)`: run slot 0 to 7, or -1 for closed without a pick. The
+//!   service only runs a slot while its ring is pinned, and only the
+//!   action already set for that slot.
+//!
 //! The extension reports focus with the source `gnome-shell`.
 
 use std::sync::mpsc::Sender;
@@ -59,6 +67,17 @@ pub enum Command {
     /// The settings changed through D-Bus: send them to the mice.
     Reapply,
     FocusChanged,
+    /// A pinned ring's slot was picked, or the ring closed (`None`).
+    RingPick(Option<usize>),
+    /// The pointer moved onto a pinned ring's slot.
+    RingHover(usize),
+}
+
+/// A slot number from the extension: 0 to 7, or `None` for anything else.
+fn ring_slot(i: i32) -> Option<usize> {
+    usize::try_from(i)
+        .ok()
+        .filter(|&s| s < heymouse_actions::RING_SLOTS)
 }
 
 pub struct Daemon {
@@ -146,6 +165,16 @@ impl Daemon {
         (f.source, f.app_id, f.site)
     }
 
+    fn ring_pick(&self, slot: i32) {
+        let _ = self.commands.send(Command::RingPick(ring_slot(slot)));
+    }
+
+    fn ring_hover(&self, slot: i32) {
+        if let Some(s) = ring_slot(slot) {
+            let _ = self.commands.send(Command::RingHover(s));
+        }
+    }
+
     /// The profile in use now: its id and its name.
     fn get_active_profile(&self) -> (String, String) {
         let a = self.shared.lock().active.clone();
@@ -185,6 +214,9 @@ impl Daemon {
 
     #[zbus(signal)]
     async fn highlight_ring_slot(emitter: &SignalEmitter<'_>, slot: i32) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn pin_ring(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     #[zbus(signal)]
     async fn hide_ring(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
@@ -270,6 +302,7 @@ impl Bus {
         match signal {
             RingSignal::Show(labels) => self.emit("ShowRing", &(labels.clone(),)),
             RingSignal::Highlight(slot) => self.emit("HighlightRingSlot", &(*slot,)),
+            RingSignal::Pin => self.emit("PinRing", &()),
             RingSignal::Hide => self.emit("HideRing", &()),
         }
     }
@@ -285,6 +318,15 @@ impl Bus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ring_slots_from_the_extension_are_checked() {
+        assert_eq!(ring_slot(0), Some(0));
+        assert_eq!(ring_slot(7), Some(7));
+        assert_eq!(ring_slot(8), None);
+        assert_eq!(ring_slot(-1), None);
+        assert_eq!(ring_slot(i32::MIN), None);
+    }
 
     #[test]
     fn focus_fields_are_checked() {
