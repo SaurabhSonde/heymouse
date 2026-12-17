@@ -10,6 +10,7 @@
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -43,6 +44,42 @@ function roundedRect(cr, x, y, w, h, r) {
     cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
     cr.closePath();
 }
+
+// A full-screen, invisible actor that holds the grab while the ring is
+// pinned and hands its pointer and key events to the ring. It uses the
+// event vfuncs, which every GNOME Shell version we support has.
+const Catcher = GObject.registerClass(
+class HeyMouseRingCatcher extends Clutter.Actor {
+    constructor(handlers) {
+        super({reactive: true, x: 0, y: 0});
+        this._handlers = handlers;
+    }
+
+    vfunc_motion_event(event) {
+        this._handlers.motion(...event.get_coords());
+        return Clutter.EVENT_STOP;
+    }
+
+    // Picks happen on release, so the app underneath never sees half a
+    // click.
+    vfunc_button_press_event() {
+        return Clutter.EVENT_STOP;
+    }
+
+    vfunc_button_release_event(event) {
+        this._handlers.release(...event.get_coords());
+        return Clutter.EVENT_STOP;
+    }
+
+    vfunc_scroll_event() {
+        return Clutter.EVENT_STOP;
+    }
+
+    vfunc_key_press_event(event) {
+        this._handlers.key(event.get_key_symbol());
+        return Clutter.EVENT_STOP;
+    }
+});
 
 export class Ring {
     constructor() {
@@ -102,59 +139,69 @@ export class Ring {
             onDone(-1);
             return false;
         }
-        const catcher = new Clutter.Actor({reactive: true, x: 0, y: 0});
-        catcher.add_constraint(new Clutter.BindConstraint({
-            source: global.stage, coordinate: Clutter.BindCoordinate.SIZE,
-        }));
-        Main.layoutManager.uiGroup.add_child(catcher);
-        Main.layoutManager.uiGroup.set_child_below_sibling(catcher, this._actor);
-
-        const grab = Main.pushModal(catcher, {actionMode: Shell.ActionMode.POPUP});
-        this._pin = {catcher, grab, onHover, onDone};
-        if (grab.get_seat_state() !== Clutter.GrabState.ALL) {
-            // Something else holds the pointer (a menu, the lock screen).
-            this._finish(-1);
+        let catcher;
+        try {
+            catcher = new Catcher({
+                motion: (x, y) => this._pointAt(x, y),
+                release: (x, y) => {
+                    this._pointAt(x, y);
+                    this._finish(this._slot);
+                },
+                key: sym => this._key(sym),
+            });
+            catcher.add_constraint(new Clutter.BindConstraint({
+                source: global.stage, coordinate: Clutter.BindCoordinate.SIZE,
+            }));
+            Main.layoutManager.uiGroup.add_child(catcher);
+            Main.layoutManager.uiGroup.set_child_below_sibling(catcher, this._actor);
+            const grab = Main.pushModal(catcher, {actionMode: Shell.ActionMode.POPUP});
+            this._pin = {catcher, grab, onHover, onDone};
+            // GNOME 46 to 49 say whether the grab got the whole seat;
+            // GNOME 50's grab no longer has get_seat_state.
+            const seat = typeof grab.get_seat_state === 'function'
+                ? grab.get_seat_state() : Clutter.GrabState.ALL;
+            if (seat !== Clutter.GrabState.ALL) {
+                // Something else holds the pointer (a menu, the lock screen).
+                console.warn('HeyMouse: could not take the pointer for the ring');
+                this._finish(-1);
+                return false;
+            }
+            // Shell puts the old focus back when the grab ends.
+            catcher.grab_key_focus();
+        } catch (e) {
+            console.error(`HeyMouse: could not keep the ring open: ${e.message}`);
+            if (this._pin) {
+                this._finish(-1);
+            } else {
+                catcher?.destroy();
+                this.hide(false);
+                onDone(-1);
+            }
             return false;
         }
-        // Shell puts the old focus back when the grab ends.
-        catcher.grab_key_focus();
-        catcher.connect('motion-event', (_a, event) => {
-            this._pointAt(...event.get_coords());
-            return Clutter.EVENT_STOP;
-        });
-        // Picks happen on release, so the app underneath never sees half
-        // a click.
-        catcher.connect('button-press-event', () => Clutter.EVENT_STOP);
-        catcher.connect('button-release-event', (_a, event) => {
-            this._pointAt(...event.get_coords());
-            this._finish(this._slot);
-            return Clutter.EVENT_STOP;
-        });
-        catcher.connect('scroll-event', () => Clutter.EVENT_STOP);
-        catcher.connect('key-press-event', (_a, event) => {
-            const sym = event.get_key_symbol();
-            if (sym === Clutter.KEY_Escape) {
-                this._finish(-1);
-            } else if ([Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_space].includes(sym)) {
-                this._finish(this._slot);
-            } else {
-                const name = {
-                    [Clutter.KEY_Up]: 'Up', [Clutter.KEY_Right]: 'Right',
-                    [Clutter.KEY_Down]: 'Down', [Clutter.KEY_Left]: 'Left',
-                    [Clutter.KEY_Tab]: 'Tab', [Clutter.KEY_ISO_Left_Tab]: 'BackTab',
-                }[sym];
-                const i = name ? slotForKey(name, this._slot) : -1;
-                if (i >= 0)
-                    this._light(i);
-            }
-            return Clutter.EVENT_STOP;
-        });
 
         this._showCancel(true);
         // Light whatever the pointer already points at.
         this._pointAt(...global.get_pointer());
         this._touch();
         return true;
+    }
+
+    _key(sym) {
+        if (sym === Clutter.KEY_Escape) {
+            this._finish(-1);
+        } else if ([Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_space].includes(sym)) {
+            this._finish(this._slot);
+        } else {
+            const name = {
+                [Clutter.KEY_Up]: 'Up', [Clutter.KEY_Right]: 'Right',
+                [Clutter.KEY_Down]: 'Down', [Clutter.KEY_Left]: 'Left',
+                [Clutter.KEY_Tab]: 'Tab', [Clutter.KEY_ISO_Left_Tab]: 'BackTab',
+            }[sym];
+            const i = name ? slotForKey(name, this._slot) : -1;
+            if (i >= 0)
+                this._light(i);
+        }
     }
 
     _pointAt(x, y) {
