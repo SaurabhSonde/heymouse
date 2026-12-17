@@ -45,6 +45,16 @@ function roundedRect(cr, x, y, w, h, r) {
     cr.closePath();
 }
 
+// Whether a modal grab got both pointer and keyboard. GNOME 46 to 49
+// can say; GNOME 50 dropped Clutter.GrabState and get_seat_state, and
+// its pushModal only returns once it has the seat.
+function grabbedWholeSeat(grab) {
+    const all = Clutter.GrabState?.ALL;
+    if (all === undefined || typeof grab?.get_seat_state !== 'function')
+        return true;
+    return grab.get_seat_state() === all;
+}
+
 // A full-screen, invisible actor that holds the grab while the ring is
 // pinned and hands its pointer and key events to the ring. It uses the
 // event vfuncs, which every GNOME Shell version we support has.
@@ -156,11 +166,7 @@ export class Ring {
             Main.layoutManager.uiGroup.set_child_below_sibling(catcher, this._actor);
             const grab = Main.pushModal(catcher, {actionMode: Shell.ActionMode.POPUP});
             this._pin = {catcher, grab, onHover, onDone};
-            // GNOME 46 to 49 say whether the grab got the whole seat;
-            // GNOME 50's grab no longer has get_seat_state.
-            const seat = typeof grab.get_seat_state === 'function'
-                ? grab.get_seat_state() : Clutter.GrabState.ALL;
-            if (seat !== Clutter.GrabState.ALL) {
+            if (!grabbedWholeSeat(grab)) {
                 // Something else holds the pointer (a menu, the lock screen).
                 console.warn('HeyMouse: could not take the pointer for the ring');
                 this._finish(-1);
