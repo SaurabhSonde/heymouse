@@ -8,11 +8,18 @@
 //!     cargo run --example fake_daemon -- empty   # service running, no mouse
 //!     cargo run --example fake_daemon -- press   # and press the haptic panel
 //!                                                # every few seconds
+//!
+//! Changes the app makes with `SetConfig` are checked the way the real
+//! service checks them and kept until it stops; nothing is written to disk.
+//! `HEYMOUSE_FAKE_PROFILE=code` makes VS Code the profile in use.
 
+use std::sync::Mutex;
 use std::time::Duration;
 
+use heymouse_config::Config;
+
 use zbus::object_server::SignalEmitter;
-use zbus::{connection, interface};
+use zbus::{connection, fdo, interface};
 
 /// Three app profiles on top of the defaults, so the Overview has
 /// something to count.
@@ -36,6 +43,7 @@ match = "firefox"
 
 struct Fake {
     with_mouse: bool,
+    config: Mutex<Config>,
 }
 
 #[interface(name = "app.heymouse.Daemon1")]
@@ -64,12 +72,33 @@ impl Fake {
     }
 
     fn get_config(&self) -> String {
-        heymouse_config::Config::default().to_toml() + APP_PROFILES
+        self.config.lock().unwrap().to_toml()
+    }
+
+    async fn set_config(
+        &self,
+        text: String,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        let config =
+            Config::from_toml(&text).map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
+        *self.config.lock().unwrap() = config;
+        eprintln!("settings changed:\n{text}");
+        let _ = Fake::config_changed(&emitter).await;
+        Ok(())
     }
 
     fn get_active_profile(&self) -> (String, String) {
-        ("all".into(), "All apps".into())
+        let id = std::env::var("HEYMOUSE_FAKE_PROFILE").unwrap_or_else(|_| "all".into());
+        let config = self.config.lock().unwrap();
+        match config.profiles.get(&id) {
+            Some(p) => (id, p.name.clone()),
+            None => ("all".into(), "All apps".into()),
+        }
     }
+
+    #[zbus(signal)]
+    async fn config_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     #[zbus(signal)]
     async fn button_pressed(
@@ -86,7 +115,16 @@ async fn main() -> zbus::Result<()> {
     let with_mouse = arg.as_deref() != Some("empty");
     let conn = connection::Builder::session()?
         .name("app.heymouse.Daemon1")?
-        .serve_at("/app/heymouse/Daemon1", Fake { with_mouse })?
+        .serve_at(
+            "/app/heymouse/Daemon1",
+            Fake {
+                with_mouse,
+                config: Mutex::new(
+                    Config::from_toml(&(Config::default().to_toml() + APP_PROFILES))
+                        .expect("the fake settings read"),
+                ),
+            },
+        )?
         .build()
         .await?;
     eprintln!("fake HeyMouse service up (mouse: {with_mouse})");

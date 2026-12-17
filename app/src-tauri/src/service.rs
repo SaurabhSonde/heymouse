@@ -30,6 +30,8 @@ pub trait Daemon {
 
     fn get_config(&self) -> zbus::Result<String>;
 
+    fn set_config(&self, text: &str) -> zbus::Result<()>;
+
     #[zbus(signal)]
     fn devices_changed(&self) -> zbus::Result<()>;
 
@@ -84,6 +86,12 @@ pub struct Snapshot {
 #[derive(Debug, Serialize)]
 pub struct Problem(String);
 
+impl Problem {
+    pub fn new(message: &str) -> Problem {
+        Problem(message.into())
+    }
+}
+
 impl From<zbus::Error> for Problem {
     fn from(e: zbus::Error) -> Self {
         Problem(e.to_string())
@@ -133,11 +141,47 @@ pub async fn summary(bus: &Connection) -> Result<Option<crate::settings::Summary
         return Ok(None);
     }
     let daemon = DaemonProxy::new(bus).await?;
-    let text = daemon.get_config().await?;
-    let config = heymouse_config::Config::from_toml(&text)
-        .map_err(|e| Problem(format!("couldn't read the service's settings: {e}")))?;
+    let config = read_config(&daemon).await?;
     let (profile, _) = daemon.get_active_profile().await?;
     Ok(Some(crate::settings::summarize(&config, &profile)))
+}
+
+async fn read_config(daemon: &DaemonProxy<'_>) -> Result<heymouse_config::Config, Problem> {
+    let text = daemon.get_config().await?;
+    heymouse_config::Config::from_toml(&text)
+        .map_err(|e| Problem(format!("couldn't read the service's settings: {e}")))
+}
+
+/// The whole settings file for the screens that change it. `None` when the
+/// service isn't running.
+pub async fn settings(bus: &Connection) -> Result<Option<crate::edit::Settings>, Problem> {
+    if !is_running(bus).await? {
+        return Ok(None);
+    }
+    let daemon = DaemonProxy::new(bus).await?;
+    let config = read_config(&daemon).await?;
+    let (profile, _) = daemon.get_active_profile().await?;
+    Ok(Some(crate::edit::settings(config, profile)))
+}
+
+/// Makes one change on the service's latest settings and hands them back.
+/// Returns the settings as they are now, so the window can show the change
+/// at once.
+pub async fn edit(
+    bus: &Connection,
+    edit: crate::edit::Edit,
+) -> Result<crate::edit::Settings, Problem> {
+    if !is_running(bus).await? {
+        return Err(Problem(
+            "HeyMouse isn't running, so nothing was changed.".into(),
+        ));
+    }
+    let daemon = DaemonProxy::new(bus).await?;
+    let mut config = read_config(&daemon).await?;
+    crate::edit::apply(&mut config, edit).map_err(Problem)?;
+    daemon.set_config(&config.to_toml()).await?;
+    let (profile, _) = daemon.get_active_profile().await?;
+    Ok(crate::edit::settings(config, profile))
 }
 
 /// Sent to the window as `heymouse://button` when a diverted button on the

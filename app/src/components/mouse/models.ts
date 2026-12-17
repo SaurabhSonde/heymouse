@@ -18,6 +18,8 @@ export type Model = {
   draw: (o: DrawOptions) => string;
   /** The changeable controls, in the order they are numbered. */
   controls: Control[];
+  /** Where left click sits. It can't be changed, so it has no number. */
+  left: { x: number; y: number };
   haptic: boolean;
 };
 
@@ -62,6 +64,7 @@ const MODELS: Record<Model["key"], Model> = {
     viewBox: MX_VIEWBOX,
     draw: (o) => mxMaster(o, true),
     controls: [...MX_TOP, { slot: "haptic-panel", x: 79, y: 423 }, { slot: "gesture", x: 121, y: 480 }],
+    left: { x: 172, y: 140 },
     haptic: true,
   },
   "mx-master-3": {
@@ -69,6 +72,7 @@ const MODELS: Record<Model["key"], Model> = {
     viewBox: MX_VIEWBOX,
     draw: (o) => mxMaster(o, false),
     controls: [...MX_TOP, { slot: "gesture", x: 74, y: 426 }],
+    left: { x: 172, y: 140 },
     haptic: false,
   },
   generic: {
@@ -79,6 +83,7 @@ const MODELS: Record<Model["key"], Model> = {
       { slot: "right", x: 244, y: 140 },
       { slot: "middle", x: 180, y: 126 },
     ],
+    left: { x: 116, y: 140 },
     haptic: false,
   },
 };
@@ -99,6 +104,12 @@ export function modelFor(device: { id: string; name: string }): Model {
 export function place(model: Model, c: Control): { left: string; top: string } {
   const [vx, vy, vw, vh] = model.viewBox.split(" ").map(Number);
   return { left: `${((c.x - vx) / vw) * 100}%`, top: `${((c.y - vy) / vh) * 100}%` };
+}
+
+/** The drawing's box: x, y, width and height in its own units. */
+export function box(model: Model): [number, number, number, number] {
+  const [vx, vy, vw, vh] = model.viewBox.split(" ").map(Number);
+  return [vx, vy, vw, vh];
 }
 
 export function aspect(model: Model): string {

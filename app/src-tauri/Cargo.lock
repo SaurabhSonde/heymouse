@@ -1273,6 +1273,7 @@ name = "heymouse-app"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "heymouse-actions",
  "heymouse-config",
  "hidpp",
  "rustix",
