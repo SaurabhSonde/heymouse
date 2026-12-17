@@ -59,11 +59,15 @@ impl<T: Transport> Device<T> {
         if let Some(info) = self.known_features().get(&feature_id) {
             return Ok(Some(*info));
         }
+        if self.known_missing(feature_id) {
+            return Ok(None);
+        }
         let [hi, lo] = feature_id.to_be_bytes();
         let reply = self.request(0x00, 0x0, &[hi, lo])?;
         let p = reply.params();
         // Index 0 means "not supported" for every feature but Root itself.
         if p[0] == 0 {
+            self.remember_missing(feature_id);
             return Ok(None);
         }
         let info = FeatureInfo {

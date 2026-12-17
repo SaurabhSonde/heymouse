@@ -1,6 +1,6 @@
 //! A HID++ 2.0 device and the request/reply loop.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Hidpp10ErrorCode, Hidpp20ErrorCode, Result};
@@ -59,6 +59,9 @@ pub struct Device<T: Transport> {
     next_sw_id: u8,
     events: VecDeque<Report>,
     features: HashMap<u16, FeatureInfo>,
+    /// Features the device said it doesn't have. A device's feature list
+    /// doesn't change while it is connected, so there's no need to ask again.
+    missing: HashSet<u16>,
 }
 
 impl<T: Transport> Device<T> {
@@ -84,6 +87,7 @@ impl<T: Transport> Device<T> {
             next_sw_id: 1,
             events: VecDeque::new(),
             features,
+            missing: HashSet::new(),
         }
     }
 
@@ -124,6 +128,14 @@ impl<T: Transport> Device<T> {
 
     pub(crate) fn remember(&mut self, info: FeatureInfo) {
         self.features.insert(info.id, info);
+    }
+
+    pub(crate) fn remember_missing(&mut self, feature_id: u16) {
+        self.missing.insert(feature_id);
+    }
+
+    pub(crate) fn known_missing(&self, feature_id: u16) -> bool {
+        self.missing.contains(&feature_id)
     }
 
     /// Calls `function` of feature `feature_id` with `params` and returns
