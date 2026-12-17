@@ -6,6 +6,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use heymouse_config::{Config, LoadError, ALL_APPS};
 
+/// How many recent apps the service remembers.
+pub const RECENT_APPS: usize = 16;
+
 /// A mouse the service is talking to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
@@ -51,6 +54,9 @@ pub struct State {
     pub config: Config,
     pub devices: Vec<DeviceInfo>,
     pub focus: Focus,
+    /// Apps that came to the front since the service started, newest
+    /// first, so the window can offer them when you add a profile.
+    pub recent_apps: Vec<String>,
     /// Follows `focus` and `config`; see [`State::update_active_profile`].
     pub active: ActiveProfile,
     /// Other Logitech tools running now, which would fight over the mouse.
@@ -93,12 +99,25 @@ impl State {
     /// Records what a desktop bridge says is in front. Returns true if it
     /// is different from before.
     pub fn set_focus(&mut self, focus: Focus) -> bool {
+        self.remember_app(&focus.app_id);
         if self.focus == focus {
             false
         } else {
             self.focus = focus;
             true
         }
+    }
+
+    /// Puts an app at the front of [`State::recent_apps`], once, keeping
+    /// the list short.
+    fn remember_app(&mut self, app_id: &str) {
+        let app_id = app_id.trim();
+        if app_id.is_empty() {
+            return;
+        }
+        self.recent_apps.retain(|a| !a.eq_ignore_ascii_case(app_id));
+        self.recent_apps.insert(0, app_id.to_string());
+        self.recent_apps.truncate(RECENT_APPS);
     }
 
     pub fn upsert_device(&mut self, info: DeviceInfo) -> bool {
@@ -152,9 +171,28 @@ mod tests {
             config: Config::default(),
             devices: Vec::new(),
             focus: Focus::default(),
+            recent_apps: Vec::new(),
             active: Default::default(),
             conflicts: Vec::new(),
         }
+    }
+
+    #[test]
+    fn recent_apps_newest_first_once_each() {
+        let mut s = state("recent");
+        for app in ["code", "firefox", "", "Code", "nautilus"] {
+            s.set_focus(Focus {
+                source: "gnome-shell".into(),
+                app_id: app.into(),
+                site: String::new(),
+            });
+        }
+        assert_eq!(s.recent_apps, ["nautilus", "Code", "firefox"]);
+        for i in 0..40 {
+            s.remember_app(&format!("app{i}"));
+        }
+        assert_eq!(s.recent_apps.len(), RECENT_APPS);
+        assert_eq!(s.recent_apps[0], "app39");
     }
 
     #[test]

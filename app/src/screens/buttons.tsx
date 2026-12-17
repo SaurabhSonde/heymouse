@@ -28,9 +28,9 @@ const RIGHT_EDGE = STAGE_W - LEFT_EDGE;
 const LABEL_GAP = 48;
 const RIGHT_SIDE: Slot[] = ["right", "middle", "mode-shift"];
 
-const GESTURES = ["up", "left", "press", "right", "down"] as const;
+export const GESTURES = ["up", "left", "press", "right", "down"] as const;
 type Direction = (typeof GESTURES)[number];
-const GESTURE_NAMES: Record<Direction, string> = {
+export const GESTURE_NAMES: Record<Direction, string> = {
   up: "Swipe up",
   down: "Swipe down",
   left: "Swipe left",

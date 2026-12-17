@@ -17,6 +17,10 @@
 //! - `GetActiveProfile() -> (ss)`: id and name of the profile in use,
 //!   chosen from the focus: a site profile, then an app profile, then All
 //!   apps.
+//! - `RecentApps() -> as`: apps that came to the front since the service
+//!   started, newest first, for adding a profile.
+//! - `PlayHaptic(s)`: play one tap pattern, like `double-tick`, on every
+//!   mouse with a haptic panel.
 //!
 //! Properties: `Version` (s), `Conflicts` (as: other Logitech tools running
 //! now).
@@ -173,6 +177,12 @@ impl Daemon {
     fn get_focus(&self) -> (String, String, String) {
         let f = self.shared.lock().focus.clone();
         (f.source, f.app_id, f.site)
+    }
+
+    /// Apps that came to the front since the service started, newest
+    /// first, as their app ids or window classes.
+    fn recent_apps(&self) -> Vec<String> {
+        self.shared.lock().recent_apps.clone()
     }
 
     fn ring_pick(&self, slot: i32) {

@@ -8,7 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use heymouse_config::{Binding, ButtonSlot, Config, GestureSlot, Profile, RingSlot, ALL_APPS};
+use heymouse_config::{
+    Binding, ButtonSlot, Config, GestureSlot, Profile, ProfileKind, RingSlot, ALL_APPS,
+};
 use serde::{Deserialize, Serialize};
 
 /// One thing a control can be set to, as the action picker lists it.
@@ -210,6 +212,16 @@ pub enum Edit {
         path: String,
         value: serde_json::Value,
     },
+    /// A new profile for an app, by its app id or window class. It starts
+    /// as All apps, plus HeyMouse's preset for the app if it has one.
+    AddProfile {
+        name: String,
+        #[serde(rename = "match")]
+        matches: String,
+    },
+    /// Takes a profile away. Profiles that fell back to it fall back to
+    /// what it fell back to. All apps can't be taken away.
+    RemoveProfile { profile: String },
 }
 
 /// The settings outside profiles that the window may change.
@@ -265,8 +277,124 @@ fn put<K: Ord + Copy>(
     }
 }
 
-/// Makes `edit` on `config` and checks the result.
+/// A profile id from an app id: its last dotted part, in lower case, with
+/// anything but letters, digits and dashes turned into dashes. A number is
+/// added when the id is taken.
+fn new_id(config: &Config, matches: &str) -> String {
+    let base: String = matches
+        .trim()
+        .trim_end_matches(".desktop")
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let base = base.trim_matches('-');
+    let base = if base.is_empty() || base == ALL_APPS {
+        "app"
+    } else {
+        base
+    };
+    let mut id = base.to_string();
+    let mut n = 2;
+    while config.profiles.contains_key(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
+fn add_profile(config: &mut Config, name: &str, matches: &str) -> Result<(), String> {
+    let name = name.trim();
+    let matches = matches.trim();
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
+        return Err("a profile needs a short name".into());
+    }
+    if matches.is_empty()
+        || matches.len() > 200
+        || matches.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(format!("\"{matches:.40}\" isn't an app id"));
+    }
+    let same = |m: &str| {
+        let norm = |s: &str| {
+            s.to_ascii_lowercase()
+                .trim_end_matches(".desktop")
+                .to_string()
+        };
+        norm(m) == norm(matches)
+    };
+    if let Some(p) = config
+        .profiles
+        .values()
+        .find(|p| p.kind == ProfileKind::App && same(&p.matches))
+    {
+        return Err(format!("{} already has a profile", p.name));
+    }
+    let id = new_id(config, matches);
+    config.profiles.insert(
+        id.clone(),
+        Profile {
+            name: name.to_string(),
+            kind: ProfileKind::App,
+            matches: matches.to_string(),
+            parent: None,
+            buttons: BTreeMap::new(),
+            gestures: BTreeMap::new(),
+            ring: BTreeMap::new(),
+        },
+    );
+    if let Some(preset) = crate::presets::for_app(matches) {
+        for e in preset.edits(&id) {
+            apply(config, e)?;
+        }
+    }
+    Ok(())
+}
+
+fn remove_profile(config: &mut Config, id: &str) -> Result<(), String> {
+    if id == ALL_APPS {
+        return Err("All apps can't be taken away".into());
+    }
+    let gone = config
+        .profiles
+        .remove(id)
+        .ok_or_else(|| format!("there's no profile \"{id}\""))?;
+    for p in config.profiles.values_mut() {
+        if p.parent.as_deref() == Some(id) {
+            p.parent = gone.parent.clone();
+        }
+    }
+    Ok(())
+}
+
+/// Makes `edit` on `config` and checks the result. A refused edit leaves
+/// `config` as it was.
 pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
+    match &edit {
+        Edit::AddProfile { name, matches } => {
+            let mut next = config.clone();
+            add_profile(&mut next, name, matches)?;
+            next.validate().map_err(|e| e.to_string())?;
+            *config = next;
+            return Ok(());
+        }
+        Edit::RemoveProfile { profile } => {
+            let mut next = config.clone();
+            remove_profile(&mut next, profile)?;
+            next.validate().map_err(|e| e.to_string())?;
+            *config = next;
+            return Ok(());
+        }
+        _ => {}
+    }
     let defaults = Profile::all_apps();
     let profile_id = match &edit {
         Edit::Button { profile, .. }
@@ -279,6 +407,7 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
             *config = next;
             return Ok(());
         }
+        Edit::AddProfile { .. } | Edit::RemoveProfile { .. } => unreachable!("handled above"),
     };
     let is_all = profile_id == ALL_APPS;
     let profile = config
@@ -329,7 +458,9 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
             let d = is_all.then(|| defaults.ring.get(&slot)).flatten();
             put(&mut profile.ring, slot, b, d);
         }
-        Edit::Setting { .. } => unreachable!("handled above"),
+        Edit::Setting { .. } | Edit::AddProfile { .. } | Edit::RemoveProfile { .. } => {
+            unreachable!("handled above")
+        }
     }
     config.validate().map_err(|e| e.to_string())
 }
@@ -535,5 +666,105 @@ buttons = { back = "key:Ctrl+Z" }
         let mut c = Config::default();
         apply(&mut c, e).unwrap();
         assert!(c.thumb_wheel.inverted);
+    }
+
+    fn add(name: &str, matches: &str) -> Edit {
+        Edit::AddProfile {
+            name: name.into(),
+            matches: matches.into(),
+        }
+    }
+
+    #[test]
+    fn adding_a_profile_starts_from_all_apps_and_its_preset() {
+        let mut c = Config::default();
+        apply(&mut c, add("Files", "org.gnome.Nautilus")).unwrap();
+        let files = &c.profiles["nautilus"];
+        assert_eq!(files.name, "Files");
+        assert_eq!(files.kind, ProfileKind::App);
+        assert!(files.buttons.is_empty() && files.gestures.is_empty() && files.ring.is_empty());
+
+        apply(&mut c, add("Firefox", "firefox")).unwrap();
+        assert_eq!(
+            c.gesture("firefox", GestureSlot::Right)
+                .unwrap()
+                .to_string(),
+            "key:Ctrl+PageDown"
+        );
+        // Everything the preset leaves alone still comes from All apps.
+        assert_eq!(
+            c.button("firefox", ButtonSlot::Back).unwrap().to_string(),
+            "click:back"
+        );
+    }
+
+    #[test]
+    fn an_app_gets_one_profile_and_a_free_id() {
+        let mut c = with_code();
+        let before = c.clone();
+        let err = apply(&mut c, add("Code again", "Code.desktop")).unwrap_err();
+        assert_eq!(err, "VS Code already has a profile");
+        assert_eq!(c, before, "a refused change leaves nothing behind");
+
+        apply(&mut c, add("Code OSS", "com.example.code")).unwrap();
+        assert_eq!(c.profiles["code-2"].matches, "com.example.code");
+        apply(&mut c, add("Other code", "org.other.Code-Insiders")).unwrap();
+        assert!(c.profiles.contains_key("code-insiders"));
+        apply(&mut c, add("All", "all")).unwrap();
+        assert!(c.profiles.contains_key("app"));
+    }
+
+    #[test]
+    fn bad_names_and_ids_are_refused() {
+        let mut c = Config::default();
+        assert!(apply(&mut c, add("", "firefox")).is_err());
+        assert!(apply(&mut c, add("Firefox", "")).is_err());
+        assert!(apply(&mut c, add("Firefox", "fire fox")).is_err());
+        assert!(apply(&mut c, add("Fire\nfox", "firefox")).is_err());
+        assert_eq!(c.profiles.len(), 1);
+    }
+
+    #[test]
+    fn removing_a_profile_keeps_its_children_working() {
+        let mut c = Config::from_toml(
+            &(Config::default().to_toml()
+                + r#"
+[profiles.chrome]
+name = "Chrome"
+kind = "app"
+match = "google-chrome"
+gestures = { left = "key:Ctrl+PageUp" }
+
+[profiles.github]
+name = "GitHub"
+kind = "site"
+match = "github.com"
+parent = "chrome"
+"#),
+        )
+        .unwrap();
+        apply(
+            &mut c,
+            Edit::RemoveProfile {
+                profile: "chrome".into(),
+            },
+        )
+        .unwrap();
+        assert!(!c.profiles.contains_key("chrome"));
+        assert_eq!(c.profiles["github"].parent, None);
+        assert!(apply(
+            &mut c,
+            Edit::RemoveProfile {
+                profile: "all".into()
+            }
+        )
+        .is_err());
+        assert!(apply(
+            &mut c,
+            Edit::RemoveProfile {
+                profile: "nope".into()
+            }
+        )
+        .is_err());
     }
 }

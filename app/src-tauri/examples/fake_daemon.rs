@@ -106,6 +106,19 @@ impl Fake {
         Ok(())
     }
 
+    /// A few apps, as if you had just used them. HEYMOUSE_FAKE_RECENT
+    /// replaces them (comma-separated, empty for none).
+    fn recent_apps(&self) -> Vec<String> {
+        let list = std::env::var("HEYMOUSE_FAKE_RECENT").unwrap_or_else(|_| {
+            "app.heymouse.HeyMouse,org.gnome.Ptyxis,code,firefox,slack,org.gnome.Nautilus,md.obsidian.Obsidian".into()
+        });
+        list.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect()
+    }
+
     fn get_active_profile(&self) -> (String, String) {
         let id = std::env::var("HEYMOUSE_FAKE_PROFILE").unwrap_or_else(|_| "all".into());
         let config = self.config.lock().unwrap();

@@ -6,6 +6,9 @@
 #[path = "../src/edit.rs"]
 #[allow(dead_code)]
 mod edit;
+#[path = "../src/presets.rs"]
+#[allow(dead_code)]
+mod presets;
 
 const APP_PROFILES: &str = r#"
 [profiles.code]

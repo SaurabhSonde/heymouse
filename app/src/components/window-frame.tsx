@@ -15,11 +15,15 @@ const EDGES: { dir: ResizeDirection; cls: string }[] = [
   { dir: "SouthEast", cls: "bottom-0 right-0 size-3 cursor-se-resize" },
 ];
 
+/** The window's element, for sheets and toasts that must stay inside its rounded corners. */
+export const WINDOW_ID = "hm-window";
+
 /** The rounded 20px window. Square when maximized. */
 export function WindowFrame({ children }: { children: ReactNode }) {
   const maximized = useMaximized();
   return (
     <div
+      id={WINDOW_ID}
       className={cn(
         "relative flex h-full w-full overflow-hidden bg-base p-2 shadow-win",
         maximized ? "rounded-none" : "rounded-3xl",

@@ -210,6 +210,7 @@ mod tests {
             config: heymouse_config::Config::default(),
             devices: Vec::new(),
             focus: Focus::default(),
+            recent_apps: Vec::new(),
             active: Default::default(),
             conflicts: Vec::new(),
         })
@@ -302,6 +303,7 @@ mod tests {
             config: Config::default(),
             devices: Vec::new(),
             focus: Focus::default(),
+            recent_apps: Vec::new(),
             active: Default::default(),
             conflicts: Vec::new(),
         });

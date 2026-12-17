@@ -12,14 +12,14 @@ import { modelFor, SLOT_NAMES } from "@/components/mouse/models";
 import type { Slot } from "@/components/mouse/draw";
 import type { Device, Edit, Settings } from "@/lib/backend";
 import { ALL_APPS, fallback, isChanged, label, profileName, resolve } from "@/lib/bindings";
-import type { Navigate } from "@/lib/screens";
+import type { Focus, Navigate } from "@/lib/screens";
 import { useWidth } from "@/lib/use-width";
 import { cn } from "@/lib/utils";
 
 /** The eight slots, clockwise from the top, as the settings file names them. */
 export const RING_SLOTS = ["up", "up-right", "right", "down-right", "down", "down-left", "left", "up-left"] as const;
 type RingSlot = (typeof RING_SLOTS)[number];
-const RING_NAMES: Record<RingSlot, string> = {
+export const RING_NAMES: Record<RingSlot, string> = {
   up: "Up",
   "up-right": "Up right",
   right: "Right",
@@ -252,15 +252,19 @@ export function Ring({
   device,
   settings,
   onEdit,
+  focus = {},
   onNavigate,
 }: {
   device: Device;
   settings: Settings | null;
   onEdit: (e: Edit) => Promise<void>;
+  focus?: Focus;
   onNavigate: Navigate;
 }) {
   const [selected, setSelected] = useState(0);
-  const [profile, setProfile] = useState<string>(ALL_APPS);
+  const [profile, setProfile] = useState<string>(() =>
+    focus.profile && settings?.config.profiles[focus.profile] ? focus.profile : ALL_APPS,
+  );
   const { busy, error, setError, run } = useEditRunner(onEdit);
 
   useEffect(() => setError(null), [selected, profile, setError]);

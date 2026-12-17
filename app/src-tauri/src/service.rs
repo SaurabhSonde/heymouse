@@ -34,6 +34,8 @@ pub trait Daemon {
 
     fn play_haptic(&self, pattern: &str) -> zbus::Result<()>;
 
+    fn recent_apps(&self) -> zbus::Result<Vec<String>>;
+
     #[zbus(signal)]
     fn devices_changed(&self) -> zbus::Result<()>;
 
@@ -194,6 +196,18 @@ pub async fn play_haptic(bus: &Connection, pattern: &str) -> Result<(), Problem>
     }
     DaemonProxy::new(bus).await?.play_haptic(pattern).await?;
     Ok(())
+}
+
+/// The apps that came to the front lately and have no profile yet, for
+/// adding one.
+pub async fn recent_apps(bus: &Connection) -> Result<Vec<crate::apps::RecentApp>, Problem> {
+    if !is_running(bus).await? {
+        return Err(Problem("HeyMouse isn't running.".into()));
+    }
+    let daemon = DaemonProxy::new(bus).await?;
+    let ids = daemon.recent_apps().await?;
+    let config = read_config(&daemon).await?;
+    Ok(crate::apps::recent(&ids, &config))
 }
 
 /// Sent to the window as `heymouse://button` when a diverted button on the

@@ -462,6 +462,7 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
         config,
         devices: Vec::new(),
         focus: Focus::default(),
+        recent_apps: Vec::new(),
         active: Default::default(),
         conflicts: Vec::new(),
     });
