@@ -70,9 +70,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install GNOME Shell
-        run: dnf install -y -q gnome-shell gjs zenity dbus-daemon glib2 mesa-dri-drivers procps-ng
-      - name: Start a system bus
-        run: mkdir -p /run/dbus && dbus-daemon --system --fork
+        run: dnf install -y -q gnome-shell gjs zenity dbus-daemon glib2 mesa-dri-drivers procps-ng python3-dbusmock
+      - name: Start a system bus, with a stand-in for logind
+        # GNOME 50 won't start without logind; a container has none.
+        run: |
+          mkdir -p /run/dbus && dbus-daemon --system --fork
+          nohup python3 -m dbusmock --system --template logind >/tmp/logind.log 2>&1 &
+          sleep 2
       - name: Headless GNOME Shell test
         run: gnome-shell --version && OUT=ring-shots-50 gnome-extension/tests/headless.sh
       - name: Keep the ring screenshots

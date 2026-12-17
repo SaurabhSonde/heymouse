@@ -33,7 +33,6 @@ const STALE_MS = 15000;
 const PINNED_MS = 60000;
 
 const HINT_HELD = 'Flick, then let go';
-const HINT_PINNED = 'Click one, or Esc';
 
 function roundedRect(cr, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
@@ -151,8 +150,7 @@ export class Ring {
             return Clutter.EVENT_STOP;
         });
 
-        if (this._hint)
-            this._hint.text = HINT_PINNED;
+        this._showCancel(true);
         // Light whatever the pointer already points at.
         this._pointAt(...global.get_pointer());
         this._touch();
@@ -161,7 +159,20 @@ export class Ring {
 
     _pointAt(x, y) {
         const [cx, cy] = this._centre;
+        const inHub = Math.hypot(x - cx, y - cy) < RING.hub / 2 * this._scale;
+        if (inHub)
+            this._cancel?.add_style_pseudo_class('hover');
+        else
+            this._cancel?.remove_style_pseudo_class('hover');
         this._light(pickSlot(x - cx, y - cy, this._slot, this._scale));
+    }
+
+    _showCancel(pinned) {
+        if (!this._hint)
+            return;
+        this._hint.visible = !pinned;
+        this._cancel.visible = pinned;
+        this._cancel.remove_style_pseudo_class('hover');
     }
 
     _light(i) {
@@ -192,8 +203,7 @@ export class Ring {
         this._pin = null;
         Main.popModal(pin.grab);
         pin.catcher.destroy();
-        if (this._hint)
-            this._hint.text = HINT_HELD;
+        this._showCancel(false);
         return pin;
     }
 
@@ -326,6 +336,11 @@ export class Ring {
         hubText.add_child(this._title);
         this._hint = new St.Label({style_class: 'heymouse-ring-hint', text: HINT_HELD, x_align: Clutter.ActorAlign.CENTER});
         hubText.add_child(this._hint);
+        // Shown instead of the hint while pinned. The catcher takes the
+        // clicks, so this only looks like a button: a click anywhere in
+        // the hub cancels.
+        this._cancel = new St.Label({style_class: 'heymouse-ring-cancel', text: 'Cancel', x_align: Clutter.ActorAlign.CENTER, visible: false});
+        hubText.add_child(this._cancel);
         const hub = new St.Bin({style_class: 'heymouse-ring-hub', child: hubText});
         hub.set_size(hubSize, hubSize);
         hub.set_position(Math.round(c - hubSize / 2), Math.round(c - hubSize / 2));
