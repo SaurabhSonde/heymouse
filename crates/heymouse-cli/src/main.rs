@@ -7,8 +7,10 @@
 //! - `heymouse-cli watch`: divert the extra buttons for a while and print
 //!   presses and gesture movement. Gives the buttons back when it stops.
 //!   With `--map back=key:Ctrl+Z` it also carries out actions.
-//! - `heymouse-cli settings`: pointer speed, SmartShift and wheel direction.
+//! - `heymouse-cli settings`: pointer speed, SmartShift, wheels and haptics.
 //!   Read only. `heymouse-cli set ...` changes one of them.
+//! - `heymouse-cli haptic-play <waveform>`: feel one of the built-in
+//!   haptic waveforms.
 //! - `heymouse-cli try <action>`: perform one action through the virtual
 //!   keyboard and mouse, without a mouse attached.
 
@@ -27,8 +29,9 @@ fn usage() {
     eprintln!("             with --map, also do ACTION when BUTTON is pressed;");
     eprintln!("             with --gestures, hold the gesture button and move: tap or swipe");
     eprintln!("  try ACTION do one action through the virtual keyboard and mouse");
-    eprintln!("  settings   show pointer speed, SmartShift and wheel direction (read only)");
+    eprintln!("  settings   show pointer speed, SmartShift, wheels and haptics (read only)");
     eprintln!("  set ...    change one of those; run `heymouse-cli set` for the list");
+    eprintln!("  haptic-play WAVEFORM   play a built-in haptic waveform (MX Master 4)");
     eprintln!("  --version  print the version");
     eprintln!();
     eprintln!("buttons: back, forward, gesture, middle, smartshift, or a control id like 0x53;");
@@ -55,6 +58,7 @@ fn main() -> ExitCode {
             }
         },
         "settings" => settings_cmd(),
+        "haptic-play" => play_cmd(std::env::args().nth(2).as_deref()),
         "set" => set_cmd(&std::env::args().skip(2).collect::<Vec<_>>()),
         "try" => {
             let text: Vec<String> = std::env::args().skip(2).collect();
@@ -182,6 +186,17 @@ fn settings_cmd() -> ExitCode {
 #[cfg(target_os = "linux")]
 fn set_cmd(args: &[String]) -> ExitCode {
     settings::set(args)
+}
+
+#[cfg(target_os = "linux")]
+fn play_cmd(name: Option<&str>) -> ExitCode {
+    settings::play(name)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn play_cmd(_name: Option<&str>) -> ExitCode {
+    eprintln!("heymouse-cli haptic-play only works on Linux");
+    ExitCode::FAILURE
 }
 
 #[cfg(not(target_os = "linux"))]
