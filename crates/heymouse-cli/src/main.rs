@@ -313,6 +313,7 @@ mod list {
         if nodes.is_empty() {
             println!("No Logitech HID++ devices found.");
             println!("Is the receiver plugged in, or the mouse paired over Bluetooth?");
+            print_skipped();
             return ExitCode::SUCCESS;
         }
         let mut failed = false;
@@ -371,6 +372,7 @@ mod list {
         };
         if nodes.is_empty() {
             println!("No Logitech HID++ devices found.");
+            print_skipped();
             return ExitCode::SUCCESS;
         }
         println!("heymouse-cli {} feature dump", env!("CARGO_PKG_VERSION"));
@@ -475,6 +477,21 @@ mod list {
                 if c.flags.raw_xy() { "yes" } else { "no" },
                 control_name(c.cid).unwrap_or("")
             );
+        }
+    }
+
+    /// Lists the Logitech hidraw nodes that discovery passed over, with the
+    /// reason, so a missed device can be reported from one command.
+    fn print_skipped() {
+        let skipped = hidpp::discovery::skipped();
+        if skipped.is_empty() {
+            println!("No Logitech hidraw nodes at all in /sys/class/hidraw.");
+            return;
+        }
+        println!();
+        println!("Logitech hidraw nodes that were passed over:");
+        for (path, name, reason) in skipped {
+            println!("  {} ({name}): {reason}", path.display());
         }
     }
 
