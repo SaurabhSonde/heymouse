@@ -1,0 +1,31 @@
+#!/bin/sh
+# Puts the HeyMouse GNOME Shell extension in place for everyone, in the
+# format this computer's GNOME Shell takes: GNOME 45 and newer load the
+# ES module version, GNOME 42 to 44 the older one. Both are built when the
+# package is made; this only picks one. Run by the package's install
+# script, and again by hand after a GNOME upgrade:
+#     sudo /usr/lib/heymouse/setup-extension
+# With "remove" it takes the extension away again.
+set -e
+
+uuid=heymouse@heymouse.app
+src=/usr/share/heymouse/gnome-extension
+dst=/usr/share/gnome-shell/extensions/$uuid
+
+rm -rf "$dst"
+[ "${1:-}" = remove ] && exit 0
+
+major=0
+if command -v gnome-shell >/dev/null 2>&1; then
+    major=$(gnome-shell --version 2>/dev/null | grep -o '[0-9][0-9]*' | head -n 1)
+    major=${major:-0}
+fi
+if [ "$major" -ge 42 ] && [ "$major" -lt 45 ]; then
+    flavour=gnome-42
+else
+    # GNOME 45 or newer, or no GNOME Shell yet: the current format.
+    flavour=gnome-45
+fi
+mkdir -p "$(dirname "$dst")"
+cp -r "$src/$flavour/$uuid" "$dst"
+chmod -R u=rwX,go=rX "$dst"

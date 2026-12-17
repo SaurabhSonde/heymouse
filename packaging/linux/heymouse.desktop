@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=HeyMouse
+GenericName=Mouse settings
+Comment=Settings for Logitech mice on Linux
+Exec=heymouse
+Icon=heymouse
+StartupWMClass=heymouse
+Categories=Settings;HardwareSettings;Utility;
+Keywords=mouse;logitech;buttons;gestures;scroll;haptics;
+Terminal=false

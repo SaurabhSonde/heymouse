@@ -26,6 +26,15 @@ async fn snapshot(bus: State<'_, Bus>) -> Result<service::Snapshot, service::Pro
     }
 }
 
+/// "Check again" on the no-mouse screen: start the service if it's off.
+#[tauri::command]
+async fn start_service(bus: State<'_, Bus>) -> Result<(), service::Problem> {
+    if let Some(bus) = &bus.0 {
+        service::start(bus).await;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn summary(bus: State<'_, Bus>) -> Result<Option<settings::Summary>, service::Problem> {
     match &bus.0 {
@@ -173,6 +182,32 @@ fn open_page(which: String) -> Result<(), String> {
     system::open_page(&which)
 }
 
+/// The first time the app opens with the service installed, it turns on
+/// "start at login", so mouse settings apply from the next login on. The
+/// person can turn it off in Settings, and it stays off.
+fn first_login_start(app: AppHandle) {
+    if prefs::read(&app).login_set {
+        return;
+    }
+    async_runtime::spawn_blocking(move || {
+        let now = system::login_start();
+        if !now.available {
+            // Running from source: try again once the package is installed.
+            return;
+        }
+        if !now.enabled {
+            if let Err(e) = system::set_login_start(true) {
+                eprintln!("heymouse-app: couldn't turn on start at login: {e}");
+                return;
+            }
+        }
+        // Read again: the person may have changed a setting meanwhile.
+        let mut p = prefs::read(&app);
+        p.login_set = true;
+        let _ = prefs::write(&app, &p);
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         // A second launch brings the open window forward instead of
@@ -182,6 +217,7 @@ pub fn run() {
         }))
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            start_service,
             summary,
             settings,
             edit,
@@ -210,6 +246,7 @@ pub fn run() {
         })
         .setup(|app| {
             let visible = prefs::read(app.handle()).tray;
+            first_login_start(app.handle().clone());
             if let Err(e) = tray::create(app.handle(), visible) {
                 eprintln!("heymouse-app: no top bar icon: {e}");
             }

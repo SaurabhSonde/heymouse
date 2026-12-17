@@ -1,0 +1,17 @@
+# HeyMouse: lets the person at the computer use Logitech mice and receivers
+# (their hidraw nodes) and make HeyMouse's virtual keyboard and mouse
+# (/dev/uinput) without root. "uaccess" gives access to the user of the
+# active local session only, and moves with it when users switch.
+# Installed to /usr/lib/udev/rules.d/ by the packages. The number keeps it
+# ahead of 73-seat-late.rules, which applies uaccess.
+
+ACTION=="remove", GOTO="heymouse_end"
+
+# Logitech receivers and USB mice.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"
+# Logitech mice on Bluetooth (HID bus 0005, vendor 046D).
+SUBSYSTEM=="hidraw", KERNELS=="0005:046D:*", TAG+="uaccess"
+# HeyMouse's virtual keyboard and mouse, for the actions buttons run.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+
+LABEL="heymouse_end"

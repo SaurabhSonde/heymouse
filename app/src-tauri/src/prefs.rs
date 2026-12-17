@@ -1,5 +1,6 @@
 //! The settings app's own choices, kept apart from the mouse settings the
-//! service owns: today only whether HeyMouse shows in the top bar.
+//! service owns: whether HeyMouse shows in the top bar, and whether it has
+//! turned on "start at login" the first time.
 //!
 //! They live in `app.json` in the app's config folder
 //! (`~/.config/app.heymouse.HeyMouse/` on Linux).
@@ -15,11 +16,17 @@ pub struct Prefs {
     /// Show the HeyMouse icon in the top bar. While it shows, closing the
     /// window keeps HeyMouse there instead of quitting.
     pub tray: bool,
+    /// HeyMouse turned on "start at login" once, the first time it opened
+    /// with the service installed. After that it's the person's choice.
+    pub login_set: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { tray: true }
+        Prefs {
+            tray: true,
+            login_set: false,
+        }
     }
 }
 
@@ -70,8 +77,12 @@ mod tests {
         // An older file without the field keeps the default.
         std::fs::write(&file, "{}").unwrap();
         assert!(read_from(&file).tray);
-        write_to(&file, &Prefs { tray: false }).unwrap();
-        assert_eq!(read_from(&file), Prefs { tray: false });
+        let off = Prefs {
+            tray: false,
+            login_set: true,
+        };
+        write_to(&file, &off).unwrap();
+        assert_eq!(read_from(&file), off);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
