@@ -2,5 +2,12 @@
   "uuid": "unsafe-mode@heymouse.test",
   "name": "HeyMouse test helper",
   "description": "For HeyMouse's headless tests only: lets the test script take screenshots. Never install this on a real desktop.",
-  "shell-version": ["46", "47", "48", "49", "50"]
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ]
 }

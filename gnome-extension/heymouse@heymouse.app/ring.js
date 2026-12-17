@@ -1,12 +1,10 @@
 // The action ring overlay: eight slots around the pointer, drawn the way
 // the HeyMouse app design draws its ring.
 //
-// Held open (the button is down), it takes no clicks or keys: the service
-// picks the slot from the mouse's movement and tells us which one to
-// light up. Pinned open (the button was tapped), it takes the pointer and
-// keyboard until a choice is made: moving the pointer lights a slot, a
-// click on it picks it, and Escape or a click in the middle or outside
-// closes the ring with nothing run.
+// Once pinned (the service pins it as the ring button goes down), it takes
+// the pointer and keyboard until a choice is made: moving the pointer
+// lights a slot, a click on it picks it, and Escape, Cancel or a click
+// outside closes the ring with nothing run.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';

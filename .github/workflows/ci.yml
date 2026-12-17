@@ -44,7 +44,11 @@ jobs:
         with:
           node-version: 22
       - name: Syntax
-        run: for f in gnome-extension/heymouse@heymouse.app/*.js; do node --check "$f"; done
+        run: |
+          for f in gnome-extension/heymouse@heymouse.app/*.js; do node --check "$f"; done
+          # The GNOME 42 to 44 build converts cleanly and parses as scripts.
+          python3 gnome-extension/legacy.py gnome-extension/heymouse@heymouse.app /tmp/legacy
+          for f in /tmp/legacy/*.js; do node --check "$f"; done
       - name: Logic tests
         run: node --test gnome-extension/tests/logic.test.mjs
       - name: Install GNOME Shell
@@ -60,6 +64,67 @@ jobs:
           name: ring-shots
           path: ring-shots/
           if-no-files-found: ignore
+
+  rust-jammy:
+    # Ubuntu 22.04 is the oldest Ubuntu HeyMouse supports; its system
+    # libraries are older than the runner's.
+    name: Rust on Ubuntu 22.04
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends build-essential curl ca-certificates
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        run: cargo test --workspace
+      - name: The tools start here
+        # No mouse in CI: this only checks they load and run on 22.04.
+        run: |
+          code=0
+          ./target/debug/heymouse-cli list || code=$?
+          [ "$code" -lt 126 ]
+
+  gnome-older:
+    # GNOME 42 is Ubuntu 22.04's, and takes the older extension format;
+    # GNOME 45 is the first with the format the source uses.
+    name: GNOME extension on GNOME ${{ matrix.gnome }} (headless shell)
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gnome: "42"
+            image: ubuntu:22.04
+          - gnome: "45"
+            image: ubuntu:23.10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GNOME Shell
+        run: |
+          # 23.10 is past its support; its packages moved to old-releases.
+          if grep -q mantic /etc/os-release; then
+            sed -i -E 's#http://(archive|security)\.ubuntu\.com#http://old-releases.ubuntu.com#g' /etc/apt/sources.list
+          fi
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            gnome-shell gjs zenity dbus libglib2.0-bin python3 python3-dbusmock libgl1-mesa-dri procps
+      - name: Start a system bus, with a stand-in for logind
+        run: |
+          mkdir -p /run/dbus && dbus-daemon --system --fork
+          nohup python3 -m dbusmock --system --template logind >/tmp/logind.log 2>&1 &
+          sleep 2
+      - name: Headless GNOME Shell test
+        # Focus with a window is tested on 46, where zenity opens one.
+        run: gnome-shell --version && SKIP_WINDOW=1 OUT=ring-shots-${{ matrix.gnome }} gnome-extension/tests/headless.sh
+      - name: Print the pinned ring picture
+        if: always()
+        run: |
+          f=ring-shots-${{ matrix.gnome }}/ring-pinned.png
+          if [ -f "$f" ]; then echo "BEGIN ring-pinned"; base64 -w0 "$f"; echo; echo "END ring-pinned"; fi
 
   gnome-50:
     # Ubuntu's runners have GNOME 46; Fedora 44 has GNOME 50, which is what

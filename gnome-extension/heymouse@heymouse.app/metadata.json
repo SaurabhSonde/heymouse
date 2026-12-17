@@ -2,7 +2,14 @@
   "uuid": "heymouse@heymouse.app",
   "name": "HeyMouse",
   "description": "Lets HeyMouse know which app is in front, so your mouse can use per-app profiles, and shows HeyMouse's action ring. Needs the HeyMouse service.",
-  "shell-version": ["46", "47", "48", "49", "50"],
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
   "url": "https://github.com/SaurabhSonde/heymouse",
   "version-name": "0.1.0"
 }
