@@ -14,7 +14,7 @@ fake="$here/src-tauri/target/debug/examples/fake_daemon"
 
 # Inside the virtual display and a private session bus: one screenshot.
 if [ "${1:-}" = --one ]; then
-  exec 2>/dev/null
+  exec 2>"${SHOT_LOG:-/dev/null}"
   state="$2" theme="$3" file="$4"
   case "$state" in
     empty) "$fake" empty & sleep 1 ;;
@@ -26,6 +26,7 @@ if [ "${1:-}" = --one ]; then
   sleep "${SHOT_WAIT:-6}"
   import -window root "$file"
   kill "$pid" 2>/dev/null || true
+  kill $(jobs -p) 2>/dev/null || true
   exit 0
 fi
 

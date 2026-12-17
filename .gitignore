@@ -9,3 +9,4 @@ ring-shots/
 /app/src-tauri/target
 /app/src-tauri/gen
 /app-shots
+/app/src/lib/cn-tables.ts
