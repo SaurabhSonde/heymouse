@@ -8,7 +8,6 @@ import { SCREENS, type Focus, type ScreenId } from "@/lib/screens";
 import { useService } from "@/lib/use-service";
 import { useTheme } from "@/lib/theme";
 import { show } from "@/lib/window";
-import { ComingNext } from "@/screens/coming-next";
 import { NoMouse } from "@/screens/no-mouse";
 import { Buttons } from "@/screens/buttons";
 import { Ring } from "@/screens/ring";
@@ -17,6 +16,7 @@ import { Haptics } from "@/screens/haptics";
 import { Apps } from "@/screens/apps";
 import { Overview } from "@/screens/overview";
 import { Settings } from "@/screens/settings";
+import { Sync } from "@/screens/sync";
 
 const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [], activeProfile: "" };
 
@@ -117,7 +117,7 @@ export default function App() {
             ) : screen === "settings" ? (
               <Settings snapshot={snapshot} themePref={pref} onThemePref={setPref} />
             ) : (
-              <ComingNext key={screen} id={screen} />
+              <Sync />
             )}
           </div>
         </main>

@@ -5,6 +5,7 @@ import { Segmented } from "@/components/segmented";
 import { Sheet } from "@/components/sheet";
 import { ErrorLine } from "@/components/side-panel";
 import { Toast, useToast } from "@/components/toast";
+import { Status, type Tone } from "@/components/status";
 import { Toggle } from "@/components/toggle";
 import { Button } from "@/components/ui/button";
 import { backend, type Desktop, type LoginStart, type Prefs, type Snapshot } from "@/lib/backend";
@@ -22,24 +23,6 @@ const QUIT: Record<string, string> = {
   Solaar: "pkill -f solaar",
   logiops: "sudo systemctl stop logid",
 };
-
-type Tone = "ok" | "plain" | "warn";
-
-function Status({ tone, children }: { tone: Tone; children: React.ReactNode }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-6 flex-none items-center gap-1.5 rounded-full px-2.5 text-caption font-medium whitespace-nowrap",
-        tone === "ok" && "bg-ink/5.5 text-ink",
-        tone === "plain" && "bg-ink/5.5 text-sub",
-        tone === "warn" && "bg-acc/10 text-acc-ink",
-      )}
-    >
-      {tone === "ok" && <span className="size-1.5 rounded-full bg-acc" aria-hidden="true" />}
-      {children}
-    </span>
-  );
-}
 
 /** A row with an icon tile, as in the design's Desktop helpers card. */
 function HelperRow({

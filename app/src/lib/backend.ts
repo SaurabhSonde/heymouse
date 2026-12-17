@@ -123,6 +123,8 @@ export type LoginStart = { available: boolean; enabled: boolean };
 
 /** The desktop, and who tells HeyMouse which app is in front. */
 export type Desktop = {
+  /** The system's name, like "Ubuntu 24.04.1 LTS", or empty. */
+  os: string;
   /** "wayland", "x11" or empty. */
   session: string;
   /** GNOME's version, or empty off GNOME. */
@@ -156,6 +158,8 @@ export interface Backend {
   /** Rejects with a message for people when systemctl refuses. */
   setLoginStart(on: boolean): Promise<LoginStart>;
   desktop(): Promise<Desktop>;
+  /** A made-up sync state to show, for screenshots; empty in the real app. */
+  syncPreview(): Promise<string>;
   /** Plain text for a bug report. */
   deviceReport(): Promise<string>;
   openPage(which: "source" | "releases"): Promise<void>;
@@ -193,6 +197,7 @@ const app: Backend = {
   loginStart: () => invoke<LoginStart>("login_start"),
   setLoginStart: (on) => invoke<LoginStart>("set_login_start", { on }),
   desktop: () => invoke<Desktop>("desktop_info"),
+  syncPreview: () => invoke<string>("sync_preview"),
   deviceReport: () => invoke<string>("device_report"),
   openPage: (which) => invoke<void>("open_page", { which }),
   onChanged: (cb) => subscribe<string>("heymouse://changed", () => cb()),
@@ -299,11 +304,13 @@ function demo(): Backend {
     loginStart: async () => demoLogin,
     setLoginStart: async (on) => (demoLogin = { available: true, enabled: on }),
     desktop: async () => ({
+      os: "Ubuntu 25.10",
       session: "wayland",
       gnome: "50.1",
       extensionInstalled: true,
       focusSource: running ? "gnome-shell" : "",
     }),
+    syncPreview: async () => new URLSearchParams(location.search).get("sync") ?? "",
     deviceReport: async () =>
       [
         "HeyMouse app  0.1.0",
