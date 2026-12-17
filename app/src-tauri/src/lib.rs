@@ -3,6 +3,7 @@
 
 mod checks;
 mod service;
+mod settings;
 
 use tauri::{async_runtime, Manager, State};
 use zbus::Connection;
@@ -16,6 +17,14 @@ async fn snapshot(bus: State<'_, Bus>) -> Result<service::Snapshot, service::Pro
     match &bus.0 {
         Some(bus) => service::snapshot(bus).await,
         None => Ok(service::Snapshot::default()),
+    }
+}
+
+#[tauri::command]
+async fn summary(bus: State<'_, Bus>) -> Result<Option<settings::Summary>, service::Problem> {
+    match &bus.0 {
+        Some(bus) => service::summary(bus).await,
+        None => Ok(None),
     }
 }
 
@@ -42,6 +51,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            summary,
             checks,
             open_bluetooth_settings
         ])

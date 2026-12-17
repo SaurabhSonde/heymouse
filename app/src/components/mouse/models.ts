@@ -1,0 +1,107 @@
+// Which drawing to show for the connected mouse, and where its controls sit
+// on that drawing. A model HeyMouse has no drawing of yet gets the plain
+// mouse, with only the controls every mouse has, so the picture never shows
+// a button the mouse in your hand doesn't have.
+import { GENERIC_VIEWBOX, MX_VIEWBOX, genericMouse, mxMaster, type DrawOptions, type Slot } from "./draw";
+
+/** A control you can change, as the Buttons screen lists it. */
+export type Control = {
+  slot: Slot;
+  /** Where its number sits, in the drawing's own units. */
+  x: number;
+  y: number;
+};
+
+export type Model = {
+  key: "mx-master-4" | "mx-master-3" | "generic";
+  viewBox: string;
+  draw: (o: DrawOptions) => string;
+  /** The changeable controls, in the order they are numbered. */
+  controls: Control[];
+  haptic: boolean;
+};
+
+/** Names for people, as the Overview and the Buttons screen show them. */
+export const SLOT_NAMES: Record<Slot, string> = {
+  left: "Left click",
+  right: "Right button",
+  middle: "Wheel click",
+  "mode-shift": "Mode shift",
+  "thumb-wheel": "Thumb wheel",
+  forward: "Forward",
+  back: "Back",
+  "haptic-panel": "Haptic panel",
+  gesture: "Gesture button",
+};
+
+// The HID++ control ids the service reports in ButtonPressed
+// (crates/heymoused/src/buttons.rs). Left click and the thumb wheel have none.
+export const CONTROL_SLOTS: Record<number, Slot> = {
+  0x0051: "right",
+  0x0052: "middle",
+  0x0053: "back",
+  0x0056: "forward",
+  0x00c3: "gesture",
+  0x00c4: "mode-shift",
+  0x01a0: "haptic-panel",
+};
+
+// Numbers sit on the control, nudged clear of a neighbour where two are close.
+const MX_TOP: Control[] = [
+  { slot: "right", x: 298, y: 150 },
+  { slot: "middle", x: 238, y: 122 },
+  { slot: "mode-shift", x: 238, y: 201 },
+  { slot: "thumb-wheel", x: 119, y: 242 },
+  { slot: "forward", x: 94, y: 290 },
+  { slot: "back", x: 74, y: 334 },
+];
+
+const MODELS: Record<Model["key"], Model> = {
+  "mx-master-4": {
+    key: "mx-master-4",
+    viewBox: MX_VIEWBOX,
+    draw: (o) => mxMaster(o, true),
+    controls: [...MX_TOP, { slot: "haptic-panel", x: 79, y: 423 }, { slot: "gesture", x: 121, y: 480 }],
+    haptic: true,
+  },
+  "mx-master-3": {
+    key: "mx-master-3",
+    viewBox: MX_VIEWBOX,
+    draw: (o) => mxMaster(o, false),
+    controls: [...MX_TOP, { slot: "gesture", x: 74, y: 426 }],
+    haptic: false,
+  },
+  generic: {
+    key: "generic",
+    viewBox: GENERIC_VIEWBOX,
+    draw: genericMouse,
+    controls: [
+      { slot: "right", x: 244, y: 140 },
+      { slot: "middle", x: 180, y: 126 },
+    ],
+    haptic: false,
+  },
+};
+
+/**
+ * The drawing for a mouse, from the name and id the service reports. The id
+ * ends in the model's product id (b042 is the MX Master 4 on Bluetooth).
+ */
+export function modelFor(device: { id: string; name: string }): Model {
+  const name = device.name.toLowerCase();
+  const pid = device.id.toLowerCase().split("-").pop() ?? "";
+  if (/mx master 4/.test(name) || pid === "b042") return MODELS["mx-master-4"];
+  if (/mx master 3/.test(name)) return MODELS["mx-master-3"];
+  return MODELS.generic;
+}
+
+/** Turns a point in the drawing's units into a percentage of its box. */
+export function place(model: Model, c: Control): { left: string; top: string } {
+  const [vx, vy, vw, vh] = model.viewBox.split(" ").map(Number);
+  return { left: `${((c.x - vx) / vw) * 100}%`, top: `${((c.y - vy) / vh) * 100}%` };
+}
+
+export function aspect(model: Model): string {
+  const [, , vw, vh] = model.viewBox.split(" ").map(Number);
+  return `${vw} / ${vh}`;
+}

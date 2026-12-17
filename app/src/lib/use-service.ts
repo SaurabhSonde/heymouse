@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { backend, type Checks, type Snapshot } from "./backend";
+import { backend, type Checks, type Snapshot, type Summary } from "./backend";
 
 export type ServiceState =
   | { status: "loading" }
-  | { status: "ready"; snapshot: Snapshot; checks: Checks }
+  | { status: "ready"; snapshot: Snapshot; checks: Checks; summary: Summary | null }
   | { status: "error"; message: string };
 
 /**
@@ -25,8 +25,13 @@ export function useService() {
       do {
         again.current = false;
         try {
-          const [snapshot, checks] = await Promise.all([backend.snapshot(), backend.checks()]);
-          setState({ status: "ready", snapshot, checks });
+          const [snapshot, checks, summary] = await Promise.all([
+            backend.snapshot(),
+            backend.checks(),
+            // A settings file that fails to read shouldn't hide the rest.
+            backend.summary().catch(() => null),
+          ]);
+          setState({ status: "ready", snapshot, checks, summary });
         } catch (e) {
           setState({ status: "error", message: String(e) });
         }
