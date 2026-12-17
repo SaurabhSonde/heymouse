@@ -1,6 +1,6 @@
 # HeyMouse GNOME Shell extension
 
-A small extension for GNOME Shell 46 to 49 (Ubuntu 24.04 and newer). It does two things for the HeyMouse service:
+A small extension for GNOME Shell 46 to 50 (Ubuntu 24.04 and newer). It does two things for the HeyMouse service:
 
 - **Tells it which app is in front**, so per-app profiles work on Wayland. GNOME doesn't let other programs ask, so the extension sends the focused app's id (like `org.gnome.Terminal.desktop`) over the session bus. Nothing else: no window titles, no contents.
 - **Draws the action ring** at the pointer when the service asks, in the HeyMouse app's style, light or dark to match your desktop.
