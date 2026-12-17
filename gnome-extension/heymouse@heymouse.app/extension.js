@@ -1,0 +1,137 @@
+// HeyMouse GNOME Shell extension.
+//
+// Two jobs, both small:
+// 1. Tell the HeyMouse service which app is in front, so per-app profiles
+//    work on Wayland, where no other program may ask the compositor.
+// 2. Draw the action ring at the pointer when the service asks.
+//
+// It only talks to the HeyMouse service on the session bus
+// (app.heymouse.Daemon1). It sends the focused app's id and nothing else:
+// no window titles, no contents. It never starts the service itself; when
+// the service isn't running it waits and says nothing.
+
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
+
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+import {appIdFor, ringLabels, slotIndex} from './logic.js';
+import {Ring} from './ring.js';
+
+const BUS_NAME = 'app.heymouse.Daemon1';
+const OBJECT_PATH = '/app/heymouse/Daemon1';
+const INTERFACE = 'app.heymouse.Daemon1';
+const SOURCE = 'gnome-shell';
+
+export default class HeyMouseExtension extends Extension {
+    enable() {
+        this._bus = Gio.DBus.session;
+        this._serviceUp = false;
+        this._lastSent = null;
+        this._ring = new Ring();
+        this._signalIds = [];
+
+        this._watchId = Gio.bus_watch_name_on_connection(
+            this._bus, BUS_NAME, Gio.BusNameWatcherFlags.NONE,
+            () => {
+                this._serviceUp = true;
+                // A fresh service knows nothing yet: tell it again.
+                this._lastSent = null;
+                this._reportFocus();
+            },
+            () => {
+                this._serviceUp = false;
+                this._ring.hide(false);
+            });
+
+        this._focusId = global.display.connect('notify::focus-window',
+            () => this._reportFocus());
+
+        const subscribe = (member, handler) => {
+            this._signalIds.push(this._bus.signal_subscribe(
+                BUS_NAME, INTERFACE, member, OBJECT_PATH, null,
+                Gio.DBusSignalFlags.NONE,
+                (_conn, _sender, _path, _iface, _member, params) => handler(params)));
+        };
+        subscribe('ShowRing', params => {
+            const [labels] = params.deep_unpack();
+            this._showRing(ringLabels(labels));
+        });
+        subscribe('HighlightRingSlot', params => {
+            const [slot] = params.deep_unpack();
+            this._ring.highlight(slotIndex(slot));
+        });
+        subscribe('HideRing', () => this._ring.hide(true));
+    }
+
+    disable() {
+        // Runs on the lock screen too (the extension is disabled there), so
+        // everything it made goes away here.
+        if (this._focusId) {
+            global.display.disconnect(this._focusId);
+            this._focusId = 0;
+        }
+        for (const id of this._signalIds ?? [])
+            this._bus.signal_unsubscribe(id);
+        this._signalIds = [];
+        if (this._watchId) {
+            Gio.bus_unwatch_name(this._watchId);
+            this._watchId = 0;
+        }
+        this._ring?.destroy();
+        this._ring = null;
+        this._bus = null;
+    }
+
+    _focusedAppId() {
+        const win = global.display.focus_window;
+        if (!win)
+            return '';
+        const app = Shell.WindowTracker.get_default().get_window_app(win);
+        return appIdFor({
+            // Windows Shell can't place get a made-up "window:123" app;
+            // those ids say nothing, so they're skipped.
+            desktopId: app && !app.is_window_backed() ? app.get_id() : null,
+            sandboxedId: win.get_sandboxed_app_id?.(),
+            gtkAppId: win.get_gtk_application_id?.(),
+            wmClass: win.get_wm_class(),
+        });
+    }
+
+    _reportFocus() {
+        if (!this._serviceUp)
+            return;
+        const appId = this._focusedAppId();
+        if (appId === this._lastSent)
+            return;
+        this._lastSent = appId;
+        this._call('ReportFocus', new GLib.Variant('(sss)', [SOURCE, appId, '']), null);
+    }
+
+    _showRing(labels) {
+        // The hub names the profile the ring belongs to. Draw at once and
+        // fill the name in when the answer comes.
+        this._ring.show(labels, '');
+        this._call('GetActiveProfile', null, reply => {
+            const [, name] = reply.deep_unpack();
+            this._ring?.setTitle(name);
+        });
+    }
+
+    _call(method, params, onReply) {
+        this._bus?.call(BUS_NAME, OBJECT_PATH, INTERFACE, method, params, null,
+            Gio.DBusCallFlags.NO_AUTO_START, 2000, null, (conn, res) => {
+                try {
+                    const reply = conn.call_finish(res);
+                    onReply?.(reply);
+                } catch (e) {
+                    // The service went away or refused; it will be told
+                    // again when it comes back.
+                    if (method === 'ReportFocus')
+                        this._lastSent = null;
+                    console.debug(`HeyMouse: ${method} failed: ${e.message}`);
+                }
+            });
+    }
+}

@@ -12,7 +12,9 @@
 //! is on screen beyond the app's class.
 //!
 //! On Wayland there is no such property; there the GNOME Shell extension
-//! (#14) reports focus instead, and this bridge doesn't start.
+//! reports focus instead, and this bridge doesn't start. On GNOME on Xorg
+//! both can run; the extension's report wins, since it gives the app's
+//! proper id, so this bridge stays quiet once the extension has spoken.
 
 use std::sync::mpsc::Sender;
 use std::thread;
@@ -87,6 +89,9 @@ enum Stop {
     ServerGone,
 }
 
+/// The GNOME Shell extension's source name; see the module docs.
+const GNOME_SHELL: &str = "gnome-shell";
+
 /// Records the focus and wakes the loop if it changed. Returns false once
 /// the loop is gone.
 fn report(shared: &Shared, commands: &Sender<Command>, app_id: String) -> bool {
@@ -95,7 +100,11 @@ fn report(shared: &Shared, commands: &Sender<Command>, app_id: String) -> bool {
         app_id,
         site: String::new(),
     };
-    if shared.lock().set_focus(focus) {
+    let changed = {
+        let mut state = shared.lock();
+        state.focus.source != GNOME_SHELL && state.set_focus(focus)
+    };
+    if changed {
         return commands.send(Command::FocusChanged).is_ok();
     }
     true
@@ -191,6 +200,42 @@ mod tests {
         assert_eq!(parse_wm_class(b"code").as_deref(), Some("code"));
         assert_eq!(parse_wm_class(b""), None);
         assert_eq!(parse_wm_class(b"a\0b\nc\0"), None);
+    }
+
+    fn shared() -> Shared {
+        use crate::shared::State;
+        let dir = std::env::temp_dir().join(format!("heymoused-x11r-{}", std::process::id()));
+        Shared::new(State {
+            path: dir.join("config.toml"),
+            config: heymouse_config::Config::default(),
+            devices: Vec::new(),
+            focus: Focus::default(),
+            active: Default::default(),
+            conflicts: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn steps_aside_for_the_gnome_extension() {
+        let shared = shared();
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(report(&shared, &tx, "firefox".into()));
+        assert!(matches!(rx.try_recv(), Ok(Command::FocusChanged)));
+        assert!(report(&shared, &tx, "firefox".into()));
+        assert!(rx.try_recv().is_err(), "same app twice is not news");
+
+        shared.lock().set_focus(Focus {
+            source: GNOME_SHELL.into(),
+            app_id: "org.gnome.Terminal.desktop".into(),
+            site: String::new(),
+        });
+        assert!(report(&shared, &tx, "Gnome-terminal".into()));
+        assert!(rx.try_recv().is_err());
+        assert_eq!(shared.lock().focus.app_id, "org.gnome.Terminal.desktop");
+
+        drop(rx);
+        shared.lock().focus = Focus::default();
+        assert!(!report(&shared, &tx, "code".into()), "loop gone");
     }
 
     /// Plays a tiny window manager on a real X server and checks that the

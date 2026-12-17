@@ -25,9 +25,15 @@
 //! `ActiveProfileChanged(s, s)`,
 //! `ButtonPressed(s, q, b)` (device id, control id, pressed) for every
 //! press and release of a diverted button, and for the GNOME extension
-//! `ShowRing(as)`, `HighlightRingSlot(i)` and `HideRing()`. The ring
-//! signals are part of the interface now so the extension can be written
-//! against it; the service sends them once the action ring (#15) is in.
+//! the action ring signals:
+//! - `ShowRing(as)`: open the ring at the pointer. Eight labels, the first
+//!   for the top slot and then clockwise; an empty label is an empty slot.
+//! - `HighlightRingSlot(i)`: light slot 0 to 7, or none with -1.
+//! - `HideRing()`: close it. If a slot is lit, the extension shows it as
+//!   the one that ran.
+//!
+//! The service sends the ring signals once the action ring (#15) is in.
+//! The extension reports focus with the source `gnome-shell`.
 
 use std::sync::mpsc::Sender;
 

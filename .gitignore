@@ -3,3 +3,5 @@
 /dist
 *.swp
 .DS_Store
+ring-shots/
+*.shell-extension.zip

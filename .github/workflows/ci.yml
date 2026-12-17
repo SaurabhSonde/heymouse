@@ -29,3 +29,34 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: X11 focus test (virtual display)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb
+          xvfb-run -a cargo test -p heymoused x11 -- --ignored
+
+  gnome-extension:
+    name: GNOME extension (logic, headless shell)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax
+        run: for f in gnome-extension/heymouse@heymouse.app/*.js; do node --check "$f"; done
+      - name: Logic tests
+        run: node --test gnome-extension/tests/logic.test.mjs
+      - name: Install GNOME Shell
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gnome-shell gjs zenity
+      - name: Headless GNOME Shell test
+        run: OUT=ring-shots gnome-extension/tests/headless.sh
+      - name: Keep the ring screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ring-shots
+          path: ring-shots/
+          if-no-files-found: ignore
