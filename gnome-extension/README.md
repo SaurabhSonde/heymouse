@@ -16,7 +16,7 @@ The HeyMouse packages will install it for you. To try it from the repo:
 gnome-extension/install.sh
 ```
 
-It picks the right format for your GNOME Shell. Log out and back in (GNOME on Wayland only loads new extensions at login), then:
+It picks the right format for your GNOME Shell. The HeyMouse app turns the extension on the first time it opens. To turn it on yourself instead, log out and back in (GNOME on Wayland only loads new extensions at login), then:
 
 ```sh
 gnome-extensions enable heymouse@heymouse.app
