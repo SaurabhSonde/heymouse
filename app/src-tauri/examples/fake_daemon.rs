@@ -176,11 +176,17 @@ async fn main() -> zbus::Result<()> {
     eprintln!("fake HeyMouse service up (mouse: {with_mouse})");
     if arg.as_deref() == Some("press") {
         let emitter = SignalEmitter::new(&conn, "/app/heymouse/Daemon1")?;
+        // FAKE_PRESS picks the control, in hex (0x0050 is a left click,
+        // 0xF001 the wheel turning); the haptic panel by default.
+        let control = std::env::var("FAKE_PRESS")
+            .ok()
+            .and_then(|v| u16::from_str_radix(v.trim_start_matches("0x"), 16).ok())
+            .unwrap_or(0x01A0);
         loop {
             tokio::time::sleep(Duration::from_millis(1000)).await;
-            Fake::button_pressed(&emitter, "bt-b042", 0x01A0, true).await?;
+            Fake::button_pressed(&emitter, "bt-b042", control, true).await?;
             tokio::time::sleep(Duration::from_millis(4000)).await;
-            Fake::button_pressed(&emitter, "bt-b042", 0x01A0, false).await?;
+            Fake::button_pressed(&emitter, "bt-b042", control, false).await?;
         }
     }
     std::future::pending::<()>().await;

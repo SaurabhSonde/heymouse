@@ -114,7 +114,7 @@ export const FAQ: [string, string][] = [
   ],
   [
     "Anything to do after installing?",
-    "On GNOME, log out and back in once, then turn on the HeyMouse extension in the Extensions app. The Settings screen in HeyMouse shows whether it\u2019s on.",
+    "On GNOME, HeyMouse turns its extension on the first time you open it. Log out and back in once to finish. The Settings screen in HeyMouse shows whether it\u2019s on.",
   ],
   ["Do I need an account?", "No. Everything HeyMouse does today works on your computer, with no account. Sync between computers isn\u2019t built yet."],
   ["Can I use it next to other mouse tools?", "Yes, but only one app should control the mouse at a time. HeyMouse tells you if it finds Solaar or logiops running."],

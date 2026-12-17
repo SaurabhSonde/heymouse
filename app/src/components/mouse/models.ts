@@ -38,9 +38,19 @@ export const SLOT_NAMES: Record<Slot, string> = {
   gesture: "Gesture button",
 };
 
-// The HID++ control ids the service reports in ButtonPressed
-// (crates/heymoused/src/buttons.rs). Left click and the thumb wheel have none.
+// The control ids the service reports in ButtonPressed
+// (crates/heymoused/src/buttons.rs and pointer.rs). The two 0xF0xx ids
+// aren't HID++ controls: they mean a wheel is turning.
+export const LEFT_CLICK = 0x0050;
+export const WHEEL_TURN = 0xf001;
+export const THUMB_WHEEL_TURN = 0xf002;
+
+/** Controls that only light up: a left click or a wheel turn isn't a button to pick or remap. */
+export const LIGHT_ONLY: ReadonlySet<number> = new Set([LEFT_CLICK, WHEEL_TURN, THUMB_WHEEL_TURN]);
 export const CONTROL_SLOTS: Record<number, Slot> = {
+  [LEFT_CLICK]: "left",
+  [WHEEL_TURN]: "middle",
+  [THUMB_WHEEL_TURN]: "thumb-wheel",
   0x0051: "right",
   0x0052: "middle",
   0x0053: "back",

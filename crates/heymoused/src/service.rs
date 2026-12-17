@@ -36,6 +36,7 @@ use crate::conflicts;
 use crate::dbus::{Bus, Command, StartError};
 use crate::link::{self, LinkEvent};
 use crate::mouse_buttons::{run_outputs, RingSignal, SlotButtons};
+use crate::pointer;
 use crate::shared::{DeviceInfo, Focus, Shared, State};
 
 /// How often to look for new nodes and a changed settings file.
@@ -59,17 +60,51 @@ struct OpenNode {
     buttons: BTreeMap<u8, SlotButtons>,
     /// Reports that arrived while the service was waiting for a reply.
     pending: Vec<Report>,
+    /// For a mouse connected directly: its ordinary click and wheel
+    /// reports, read only to tell the app which control you touch.
+    pointer: Option<pointer::Watch>,
 }
 
 impl OpenNode {
     fn new(info: HidppNode, hidraw: Hidraw) -> Self {
+        let pointer = if info.receiver.is_none() {
+            pointer_layout(&info.dev_path).map(pointer::Watch::new)
+        } else {
+            None
+        };
         OpenNode {
             info,
             hidraw,
             buttons: BTreeMap::new(),
             pending: Vec::new(),
+            pointer,
         }
     }
+}
+
+/// Where a directly connected mouse puts its clicks and wheels, from the
+/// node's report descriptor in sysfs.
+fn pointer_layout(dev_path: &Path) -> Option<pointer::Layout> {
+    let name = dev_path.file_name()?;
+    let desc = std::fs::read(
+        Path::new("/sys/class/hidraw")
+            .join(name)
+            .join("device/report_descriptor"),
+    )
+    .ok()?;
+    let layout = pointer::Layout::from_descriptor(&desc);
+    match &layout {
+        Some(l) => println!(
+            "{}: clicks and wheels in {}",
+            dev_path.display(),
+            l.describe()
+        ),
+        None => println!(
+            "{}: no click report found; only diverted buttons light up in the app",
+            dev_path.display()
+        ),
+    }
+    layout
 }
 
 /// What the loop needs to handle buttons.
@@ -110,6 +145,15 @@ impl OpenNode {
             .dev_path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    }
+
+    /// The device id of a mouse connected directly to this node.
+    fn direct_device(&self) -> String {
+        format!(
+            "{}/{}",
+            self.short_name(),
+            hidpp::report::DIRECT_DEVICE_INDEX
+        )
     }
 
     fn connection(&self) -> &'static str {
@@ -392,7 +436,9 @@ struct News {
     config: bool,
     focus: bool,
     profile: bool,
-    /// Presses of diverted buttons: device id, control id, pressed.
+    /// Presses for the app to light up: device id, control id, pressed.
+    /// Diverted buttons, plus clicks and wheel turns of a mouse connected
+    /// directly.
     buttons: Vec<(String, u16, bool)>,
     /// Changes to the action ring overlay, in order.
     ring: Vec<RingSignal>,
@@ -669,7 +715,18 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                         }
                         Some(_) => {}
                         None => {
-                            if let Ok(report) = Report::parse(&buf[..n]) {
+                            let touched = node
+                                .pointer
+                                .as_mut()
+                                .and_then(|w| w.report(&buf[..n], Instant::now()));
+                            if let Some(edges) = touched {
+                                let device = node.direct_device();
+                                news.buttons.extend(
+                                    edges
+                                        .into_iter()
+                                        .map(|(cid, down)| (device.clone(), cid, down)),
+                                );
+                            } else if let Ok(report) = Report::parse(&buf[..n]) {
                                 handle_report(node, &report, &mut input, &mut news);
                             }
                         }
@@ -681,9 +738,26 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                 }
                 timeout = Duration::ZERO;
             }
+            // A wheel that stopped turning goes dark.
+            let device = node.direct_device();
+            if let Some(w) = node.pointer.as_mut() {
+                news.buttons.extend(
+                    w.settle(Instant::now())
+                        .into_iter()
+                        .map(|(cid, down)| (device.clone(), cid, down)),
+                );
+            }
         }
         for p in gone {
             if let Some(mut node) = nodes.remove(&p) {
+                let device = node.direct_device();
+                if let Some(w) = node.pointer.as_mut() {
+                    news.buttons.extend(
+                        w.release_all()
+                            .into_iter()
+                            .map(|(cid, down)| (device.clone(), cid, down)),
+                    );
+                }
                 news.devices |= shared
                     .lock()
                     .remove_devices(&format!("{}/", node.short_name()));
