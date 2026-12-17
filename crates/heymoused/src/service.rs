@@ -252,8 +252,7 @@ fn apply_to_slot(
             input.release(out);
         } else {
             match SlotButtons::open(&mut dev, &config, &profile) {
-                Ok(Some(mut b)) => {
-                    b.watch_wheel(&mut dev);
+                Ok(Some(b)) => {
                     node.buttons.insert(slot, b);
                 }
                 Ok(None) => println!("  {:<14} not on this mouse", "buttons"),

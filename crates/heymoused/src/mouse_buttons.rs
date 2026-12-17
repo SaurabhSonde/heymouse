@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use heymouse_actions::{spawn_command, Effect, InputSink, Runner};
 use heymouse_config::{Binding, Config, HapticPattern};
-use hidpp::feature_ids::{HIRES_WHEEL, REPROG_CONTROLS_V4};
+use hidpp::feature_ids::REPROG_CONTROLS_V4;
 use hidpp::features::haptics::{HapticCapabilities, HapticPlayer, Waveform};
 use hidpp::features::reprog_controls::{
     control_name, ButtonEdge, ControlEvent, ControlInfo, HeldTracker,
@@ -18,9 +18,7 @@ use hidpp::features::reprog_controls::{
 use hidpp::features::smartshift::{SmartShiftChange, WheelMode};
 use hidpp::{Device, Report, Result, Transport};
 
-use crate::buttons::{
-    divert_changes, needs_movement, next_dpi, Buttons, Output, MANAGED, MODE_SHIFT,
-};
+use crate::buttons::{divert_changes, needs_movement, next_dpi, Buttons, Output, MANAGED};
 
 fn label(cid: u16) -> String {
     match control_name(cid) {
@@ -32,9 +30,6 @@ fn label(cid: u16) -> String {
 /// The buttons of one connected mouse.
 pub struct SlotButtons {
     feature_index: u8,
-    /// The high-resolution wheel feature, whose ratchet switch event says
-    /// the wheel changed between ratchet and free spin.
-    wheel_index: Option<u8>,
     /// The divertable controls this mouse has, among those HeyMouse manages.
     controls: Vec<ControlInfo>,
     /// Diverted now, with whether movement is reported.
@@ -72,20 +67,12 @@ impl SlotButtons {
         }
         Ok(Some(SlotButtons {
             feature_index: info.index,
-            wheel_index: None,
             controls,
             diverted,
             held: HeldTracker::new(),
             engine: Buttons::new(config, profile),
             haptics: HapticTicker::default(),
         }))
-    }
-
-    /// Finds the high-resolution wheel, so a mode shift press the mouse
-    /// handles itself can still be shown in the app. Only reads; a mouse
-    /// without it just doesn't light mode shift.
-    pub fn watch_wheel<T: Transport>(&mut self, dev: &mut Device<T>) {
-        self.wheel_index = dev.feature(HIRES_WHEEL).ok().flatten().map(|f| f.index);
     }
 
     /// Diverts what the profile changes and gives back the rest. Without
@@ -140,9 +127,6 @@ impl SlotButtons {
 
     /// Reads one report from the mouse. `None` if it isn't a button event.
     pub fn report(&mut self, report: &Report) -> Option<(Vec<ButtonEdge>, Vec<Output>)> {
-        if let Some(edges) = self.ratchet_switch(report) {
-            return Some((edges, Vec::new()));
-        }
         match ControlEvent::parse(report, self.feature_index)? {
             ControlEvent::Held(snapshot) => {
                 let edges = self.held.update(snapshot);
@@ -151,26 +135,6 @@ impl SlotButtons {
             }
             ControlEvent::RawXy { dx, dy } => Some((Vec::new(), self.engine.motion(dx, dy))),
         }
-    }
-
-    /// The mode shift button, when the mouse handles it itself, never
-    /// reports a press; the mouse only says the wheel changed between
-    /// ratchet and free spin (high-resolution wheel event 1). That is
-    /// passed on as a quick press and release of mode shift, for the app
-    /// to light, and nothing else is done with it. A diverted mode shift
-    /// reports its own presses instead.
-    fn ratchet_switch(&self, report: &Report) -> Option<Vec<ButtonEdge>> {
-        let index = self.wheel_index?;
-        if report.feature_index() != index || report.function() != 1 || report.sw_id() != 0 {
-            return None;
-        }
-        if self.diverted.contains_key(&MODE_SHIFT) {
-            return Some(Vec::new());
-        }
-        Some(vec![
-            ButtonEdge::Pressed(MODE_SHIFT),
-            ButtonEdge::Released(MODE_SHIFT),
-        ])
     }
 
     /// Whether this mouse's ring is pinned open.
@@ -490,38 +454,6 @@ mod tests {
 
     fn set(sw: u8, cid: u8, flags: u8) -> [u8; 9] {
         [0x11, 0x02, 0x08, 0x30 | sw, 0x00, cid, flags, 0x00, 0x00]
-    }
-
-    #[test]
-    fn a_ratchet_switch_shows_as_a_mode_shift_press() {
-        let mut mock = mouse();
-        let mut dev = Device::new(&mut mock, 2);
-        let mut b = SlotButtons::open(&mut dev, &Config::default(), ALL_APPS)
-            .unwrap()
-            .unwrap();
-        b.wheel_index = Some(0x0B);
-        let event = |bytes: &[u8]| {
-            let mut v = bytes.to_vec();
-            v.resize(20, 0);
-            Report::parse(&v).unwrap()
-        };
-        // Event 1 of the wheel feature: now free spin.
-        let (edges, out) = b.report(&event(&[0x11, 0x02, 0x0B, 0x10, 0x00])).unwrap();
-        assert_eq!(
-            edges,
-            [
-                ButtonEdge::Pressed(MODE_SHIFT),
-                ButtonEdge::Released(MODE_SHIFT)
-            ]
-        );
-        assert!(out.is_empty(), "the mouse already switched the wheel");
-        // A reply from the wheel feature, or its movement event, isn't one.
-        assert!(b.report(&event(&[0x11, 0x02, 0x0B, 0x13, 0x01])).is_none());
-        assert!(b.report(&event(&[0x11, 0x02, 0x0B, 0x00, 0x01])).is_none());
-        // Mode shift taken over by HeyMouse reports its own presses.
-        b.diverted.insert(MODE_SHIFT, false);
-        let (edges, _) = b.report(&event(&[0x11, 0x02, 0x0B, 0x10, 0x01])).unwrap();
-        assert!(edges.is_empty());
     }
 
     #[test]
