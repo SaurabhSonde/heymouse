@@ -10,3 +10,6 @@ ring-shots/
 /app/src-tauri/gen
 /app-shots
 /app/src/lib/cn-tables.ts
+/site/node_modules
+/site/dist
+/site/dist-ssr

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { onPreviewMessage, preview } from "./preview";
 
 export type Theme = "light" | "dark";
 /** What the person picked: follow the desktop, or always one of the two. */
@@ -9,6 +10,8 @@ const media = () => window.matchMedia("(prefers-color-scheme: dark)");
 const desktop = (): Theme => (media().matches ? "dark" : "light");
 
 function stored(): ThemePref {
+  // The landing page's preview sets the theme in its address, and never saves it.
+  if (preview.theme) return preview.theme;
   const v = localStorage.getItem(KEY);
   return v === "light" || v === "dark" ? v : "system";
 }
@@ -41,10 +44,21 @@ export function useTheme() {
   }, []);
 
   const setPref = useCallback((p: ThemePref) => {
-    if (p === "system") localStorage.removeItem(KEY);
+    if (preview.theme) {
+      // The landing page's preview: change it, but leave the saved choice alone.
+    } else if (p === "system") localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, p);
     setPrefState(p);
   }, []);
+
+  // The landing page's preview follows the page's light or dark mode.
+  useEffect(
+    () =>
+      onPreviewMessage((m) => {
+        if (m.theme) setPrefState(m.theme);
+      }),
+    [],
+  );
 
   /** The top bar toggle: the other one of light and dark, kept as a pick. */
   const toggle = useCallback(() => setPref(theme === "dark" ? "light" : "dark"), [setPref, theme]);

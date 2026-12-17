@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sidebar } from "@/components/sidebar";
 import { TopBar } from "@/components/top-bar";
 import { WindowFrame } from "@/components/window-frame";
@@ -8,6 +8,7 @@ import { SCREENS, type Focus, type ScreenId } from "@/lib/screens";
 import { useService } from "@/lib/use-service";
 import { useTheme } from "@/lib/theme";
 import { show } from "@/lib/window";
+import { onPreviewMessage, preview, tellPage } from "@/lib/preview";
 import { NoMouse } from "@/screens/no-mouse";
 import { Buttons } from "@/screens/buttons";
 import { Ring } from "@/screens/ring";
@@ -23,7 +24,7 @@ const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [
 export default function App() {
   const { state, refresh, edit } = useService();
   const { theme, pref, setPref, toggle } = useTheme();
-  const [screen, setScreen] = useState<ScreenId>("overview");
+  const [screen, setScreen] = useState<ScreenId>(preview.screen ?? "overview");
   // What a link from another screen asked to open on arrival, such as the
   // button that opens the ring. The sidebar clears it.
   const [focus, setFocus] = useState<Focus>({});
@@ -31,6 +32,24 @@ export default function App() {
     setFocus(f);
     setScreen(id);
   };
+
+  // In the landing page's preview (never inside the app), the page picks
+  // the screen and hears which one is showing.
+  useEffect(
+    () =>
+      onPreviewMessage((m) => {
+        if (m.screen) {
+          setFocus({});
+          setScreen(m.screen);
+        }
+      }),
+    [],
+  );
+  const told = useRef(false);
+  useEffect(() => {
+    tellPage({ screen, ready: !told.current });
+    told.current = true;
+  }, [screen]);
 
   // The window starts hidden and appears once the first read is drawn, so
   // it never shows a half-built frame. No requestAnimationFrame here: a hidden

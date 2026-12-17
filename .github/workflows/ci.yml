@@ -196,3 +196,27 @@ jobs:
       - name: Test
         working-directory: app/src-tauri
         run: cargo test
+
+  site:
+    # The landing page. Its build also builds the settings app in demo mode
+    # for the live preview, so it needs the app's packages too.
+    name: Landing page (type check and build)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            site/package-lock.json
+      - name: App packages
+        working-directory: app
+        run: npm ci
+      - name: Site packages
+        working-directory: site
+        run: npm ci
+      - name: Build
+        working-directory: site
+        run: npm run build
