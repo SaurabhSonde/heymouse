@@ -34,7 +34,7 @@ use crate::buttons::Output;
 use crate::conflicts;
 use crate::dbus::{Bus, Command, StartError};
 use crate::link::{self, LinkEvent};
-use crate::mouse_buttons::{run_outputs, SlotButtons};
+use crate::mouse_buttons::{run_outputs, RingSignal, SlotButtons};
 use crate::shared::{DeviceInfo, Focus, Shared, State};
 
 /// How often to look for new nodes and a changed settings file.
@@ -78,19 +78,25 @@ struct Input {
     enabled: bool,
     /// The virtual keyboard and mouse, when /dev/uinput could be opened.
     runner: Option<Runner<UinputSink>>,
+    /// An open action ring was closed by a profile switch, sleep or
+    /// disconnect, so the overlay must be told to go away.
+    ring_closed: bool,
 }
 
 impl Input {
     /// Lifts keys held for buttons that are gone. Releases need no mouse.
     fn release(&mut self, outputs: Vec<Output>) {
-        let Some(r) = self.runner.as_mut() else {
-            return;
-        };
         for out in outputs {
-            if let Output::Release(cid) = out {
-                if let Err(e) = r.release(cid) {
-                    eprintln!("could not lift a held key: {e}");
+            match out {
+                Output::Release(cid) => {
+                    if let Some(r) = self.runner.as_mut() {
+                        if let Err(e) = r.release(cid) {
+                            eprintln!("could not lift a held key: {e}");
+                        }
+                    }
                 }
+                Output::HideRing => self.ring_closed = true,
+                _ => {}
             }
         }
     }
@@ -269,10 +275,61 @@ fn handle_report(node: &mut OpenNode, report: &Report, input: &mut Input, news: 
         return;
     }
     let mut dev = Device::new(&mut node.hidraw, slot).with_long_only(long_only);
-    for line in run_outputs(outputs, &mut dev, input.runner.as_mut()) {
+    let lines = run_outputs(
+        outputs,
+        &mut dev,
+        input.runner.as_mut(),
+        &mut b.haptics,
+        &mut news.ring,
+    );
+    for line in lines {
         println!("{device}: {line}");
     }
     node.pending.extend(dev.take_events());
+}
+
+/// Passes a pick or hover from the ring overlay to the mouse whose ring is
+/// pinned open, and does what it asks.
+fn pinned_ring(
+    nodes: &mut BTreeMap<PathBuf, OpenNode>,
+    input: &mut Input,
+    news: &mut News,
+    cmd: &Command,
+) {
+    for node in nodes.values_mut() {
+        let long_only = node.info.long_only();
+        let short = node.short_name();
+        for (slot, b) in node.buttons.iter_mut() {
+            if !b.ring_pinned() {
+                continue;
+            }
+            let outputs = match cmd {
+                Command::RingPick(pick) => {
+                    match pick {
+                        Some(i) => println!("{short}/{slot}: ring slot {i} clicked"),
+                        None => println!("{short}/{slot}: ring closed with nothing picked"),
+                    }
+                    b.ring_pick(*pick)
+                }
+                Command::RingHover(s) => b.ring_hover(*s),
+                _ => return,
+            };
+            let mut dev = Device::new(&mut node.hidraw, *slot).with_long_only(long_only);
+            let lines = run_outputs(
+                outputs,
+                &mut dev,
+                input.runner.as_mut(),
+                &mut b.haptics,
+                &mut news.ring,
+            );
+            for line in lines {
+                println!("{short}/{slot}: {line}");
+            }
+            node.pending.extend(dev.take_events());
+            // Only one ring is open at a time.
+            return;
+        }
+    }
 }
 
 /// Picks the profile again after the focus or the settings changed.
@@ -308,6 +365,8 @@ struct News {
     profile: bool,
     /// Presses of diverted buttons: device id, control id, pressed.
     buttons: Vec<(String, u16, bool)>,
+    /// Changes to the action ring overlay, in order.
+    ring: Vec<RingSignal>,
 }
 
 impl News {
@@ -329,6 +388,9 @@ impl News {
         }
         for (device, cid, pressed) in &self.buttons {
             bus.button_pressed(device, *cid, *pressed);
+        }
+        for signal in &self.ring {
+            bus.ring(signal);
         }
     }
 }
@@ -404,6 +466,7 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
     let mut input = Input {
         enabled: !once,
         runner: None,
+        ring_closed: false,
     };
     if !once {
         match UinputSink::new() {
@@ -534,6 +597,9 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                         }
                     }
                 }
+                Command::RingPick(_) | Command::RingHover(_) => {
+                    pinned_ring(&mut nodes, &mut input, &mut news, &cmd);
+                }
             }
         }
 
@@ -595,6 +661,9 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                 }
             }
         }
+        if std::mem::take(&mut input.ring_closed) {
+            news.ring.push(RingSignal::Hide);
+        }
         news.send(bus.as_ref(), &shared);
     }
 
@@ -611,6 +680,11 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
     }
     if let Some(r) = input.runner.as_mut() {
         let _ = r.release_all();
+    }
+    if input.ring_closed {
+        if let Some(bus) = bus.as_ref() {
+            bus.ring(&RingSignal::Hide);
+        }
     }
     if !once {
         println!("stopped");

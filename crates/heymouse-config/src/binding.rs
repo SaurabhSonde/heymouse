@@ -60,6 +60,21 @@ impl FromStr for Binding {
     }
 }
 
+impl Binding {
+    /// A short name for people, as the settings app and the action ring
+    /// show it. See [`Action::label`].
+    pub fn label(&self) -> String {
+        match self {
+            Binding::Action(a) => a.label(),
+            Binding::Gestures => "Gestures".into(),
+            Binding::HorizontalScroll => "Horizontal scroll".into(),
+            Binding::Zoom => "Zoom".into(),
+            Binding::ScrollMode => "Change scroll mode".into(),
+            Binding::DpiCycle => "Cycle pointer speed".into(),
+        }
+    }
+}
+
 impl fmt::Display for Binding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

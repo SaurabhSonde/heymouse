@@ -60,3 +60,39 @@ jobs:
           name: ring-shots
           path: ring-shots/
           if-no-files-found: ignore
+
+  gnome-50:
+    # Ubuntu's runners have GNOME 46; Fedora 44 has GNOME 50, which is what
+    # Ubuntu 26.04 ships.
+    name: GNOME extension on GNOME 50 (headless shell)
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GNOME Shell
+        run: dnf install -y -q gnome-shell gjs zenity dbus-daemon glib2 mesa-dri-drivers procps-ng python3-dbusmock
+      - name: Start a system bus, with a stand-in for logind
+        # GNOME 50 won't start without logind; a container has none.
+        run: |
+          mkdir -p /run/dbus && dbus-daemon --system --fork
+          nohup python3 -m dbusmock --system --template logind >/tmp/logind.log 2>&1 &
+          sleep 2
+      - name: Headless GNOME Shell test
+        # zenity won't open a window in this container; focus is tested on 46.
+        run: gnome-shell --version && SKIP_WINDOW=1 OUT=ring-shots-50 gnome-extension/tests/headless.sh
+      - name: Keep the ring screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ring-shots-50
+          path: ring-shots-50/
+          if-no-files-found: ignore
+      - name: Print the pinned ring picture
+        # So it can be looked at from the log, where artifacts can't be
+        # downloaded.
+        if: always()
+        run: |
+          for f in ring-pinned-centre ring-pinned; do
+            [ -f "ring-shots-50/$f.png" ] || continue
+            echo "BEGIN $f"; base64 -w0 "ring-shots-50/$f.png"; echo; echo "END $f"
+          done

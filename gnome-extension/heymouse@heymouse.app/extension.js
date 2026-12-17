@@ -3,7 +3,11 @@
 // Two jobs, both small:
 // 1. Tell the HeyMouse service which app is in front, so per-app profiles
 //    work on Wayland, where no other program may ask the compositor.
-// 2. Draw the action ring at the pointer when the service asks.
+// 2. Draw the action ring at the pointer when the service asks. The ring
+//    stays open until a slot is clicked or it is closed, and the extension
+//    tells the service which slot was clicked (or that it was closed with
+//    nothing picked), and when the pointer moves onto a slot, so the mouse
+//    can tick.
 //
 // It only talks to the HeyMouse service on the session bus
 // (app.heymouse.Daemon1). It sends the focused app's id and nothing else:
@@ -23,6 +27,14 @@ const BUS_NAME = 'app.heymouse.Daemon1';
 const OBJECT_PATH = '/app/heymouse/Daemon1';
 const INTERFACE = 'app.heymouse.Daemon1';
 const SOURCE = 'gnome-shell';
+// After the ring lets go of the pointer, wait this long before the service
+// runs the pick, so the window underneath has the keyboard again.
+const PICK_DELAY_MS = 40;
+// While the ring holds the pointer, Shell takes the keyboard focus away
+// from the window underneath and gives it back afterwards. That isn't the
+// user switching apps, so focus changes aren't reported while the ring is
+// up or for this long after it closes; a change still standing then is.
+const FOCUS_SETTLE_MS = 300;
 
 export default class HeyMouseExtension extends Extension {
     enable() {
@@ -30,7 +42,14 @@ export default class HeyMouseExtension extends Extension {
         this._serviceUp = false;
         this._lastSent = null;
         this._ring = new Ring();
+        // However the ring closes (a pick, Escape, another press, the
+        // service going away, the timeout), focus reports start again.
+        this._ring.onHidden = () => this._ringClosed();
         this._signalIds = [];
+        this._pickId = 0;
+        this._ringUp = false;
+        this._settleId = 0;
+        this._focusWaiting = false;
 
         this._watchId = Gio.bus_watch_name_on_connection(
             this._bus, BUS_NAME, Gio.BusNameWatcherFlags.NONE,
@@ -62,7 +81,9 @@ export default class HeyMouseExtension extends Extension {
             const [slot] = params.deep_unpack();
             this._ring.highlight(slotIndex(slot));
         });
-        subscribe('HideRing', () => this._ring.hide(true));
+        subscribe('PinRing', () => this._pinRing());
+        // A pinned ring closed from outside (another press) ran nothing.
+        subscribe('HideRing', () => this._ring.hide(!this._ring.pinned));
     }
 
     disable() {
@@ -78,6 +99,14 @@ export default class HeyMouseExtension extends Extension {
         if (this._watchId) {
             Gio.bus_unwatch_name(this._watchId);
             this._watchId = 0;
+        }
+        if (this._pickId) {
+            GLib.source_remove(this._pickId);
+            this._pickId = 0;
+        }
+        if (this._settleId) {
+            GLib.source_remove(this._settleId);
+            this._settleId = 0;
         }
         this._ring?.destroy();
         this._ring = null;
@@ -102,6 +131,10 @@ export default class HeyMouseExtension extends Extension {
     _reportFocus() {
         if (!this._serviceUp)
             return;
+        if (this._ringUp || this._settleId) {
+            this._focusWaiting = true;
+            return;
+        }
         const appId = this._focusedAppId();
         if (appId === this._lastSent)
             return;
@@ -112,10 +145,40 @@ export default class HeyMouseExtension extends Extension {
     _showRing(labels) {
         // The hub names the profile the ring belongs to. Draw at once and
         // fill the name in when the answer comes.
+        this._ringUp = true;
         this._ring.show(labels, '');
         this._call('GetActiveProfile', null, reply => {
             const [, name] = reply.deep_unpack();
             this._ring?.setTitle(name);
+        });
+    }
+
+    _pinRing() {
+        this._ring.pin(
+            slot => this._call('RingHover', new GLib.Variant('(i)', [slot]), null),
+            slot => {
+                if (this._pickId)
+                    GLib.source_remove(this._pickId);
+                this._pickId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PICK_DELAY_MS, () => {
+                    this._pickId = 0;
+                    this._call('RingPick', new GLib.Variant('(i)', [slot]), null);
+                    return GLib.SOURCE_REMOVE;
+                });
+            });
+    }
+
+    // The ring is gone: report focus again once Shell has settled it.
+    _ringClosed() {
+        this._ringUp = false;
+        if (this._settleId)
+            GLib.source_remove(this._settleId);
+        this._settleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FOCUS_SETTLE_MS, () => {
+            this._settleId = 0;
+            if (this._focusWaiting) {
+                this._focusWaiting = false;
+                this._reportFocus();
+            }
+            return GLib.SOURCE_REMOVE;
         });
     }
 

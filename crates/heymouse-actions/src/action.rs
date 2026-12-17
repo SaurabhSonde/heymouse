@@ -266,6 +266,71 @@ impl FromStr for Action {
     }
 }
 
+/// Shortcuts with a well-known job on GNOME and in most apps, named the
+/// way the settings app names them.
+const KNOWN_SHORTCUTS: [(&str, &str); 19] = [
+    ("Super", "Show all windows"),
+    ("Super+A", "Show apps"),
+    ("Super+D", "Show desktop"),
+    ("Super+PageUp", "Desktop to the left"),
+    ("Super+PageDown", "Desktop to the right"),
+    ("Super+L", "Lock screen"),
+    ("Alt+Left", "Back"),
+    ("Alt+Right", "Forward"),
+    ("Ctrl+Tab", "Switch tabs"),
+    ("Ctrl+C", "Copy"),
+    ("Ctrl+V", "Paste"),
+    ("Ctrl+X", "Cut"),
+    ("Ctrl+Z", "Undo"),
+    ("Ctrl+Shift+Z", "Redo"),
+    ("Print", "Screenshot"),
+    ("Ctrl+PageUp", "Previous tab"),
+    ("Ctrl+PageDown", "Next tab"),
+    ("Ctrl+Shift+T", "Reopen closed tab"),
+    ("Ctrl+F", "Find"),
+];
+
+impl Action {
+    /// A short name for people, as the settings app and the action ring
+    /// show it: "Copy" for `key:Ctrl+C`, "Play or pause" for
+    /// `media:play-pause`. A shortcut without a well-known job is shown as
+    /// its keys.
+    pub fn label(&self) -> String {
+        match self {
+            Action::Shortcut(s) => KNOWN_SHORTCUTS
+                .iter()
+                .find(|(text, _)| text.parse::<Shortcut>().is_ok_and(|k| k == *s))
+                .map_or_else(|| s.to_string(), |(_, name)| (*name).to_string()),
+            Action::Click(b) => match b {
+                MouseButton::Left => "Left click",
+                MouseButton::Right => "Right click",
+                MouseButton::Middle => "Middle click",
+                MouseButton::Back => "Back",
+                MouseButton::Forward => "Forward",
+            }
+            .to_string(),
+            Action::Scroll { direction, .. } => format!("Scroll {}", direction.name()),
+            Action::Media(m) => match m {
+                MediaKey::PlayPause => "Play or pause",
+                MediaKey::Next => "Next song",
+                MediaKey::Previous => "Previous song",
+                MediaKey::Stop => "Stop",
+                MediaKey::VolumeUp => "Volume up",
+                MediaKey::VolumeDown => "Volume down",
+                MediaKey::Mute => "Mute",
+                MediaKey::MicMute => "Mute microphone",
+                MediaKey::BrightnessUp => "Brighter",
+                MediaKey::BrightnessDown => "Dimmer",
+            }
+            .to_string(),
+            Action::Run(cmd) => format!("Run {cmd}"),
+            Action::SwitchProfile(p) => format!("Profile {p}"),
+            Action::OpenRing => "Action ring".to_string(),
+            Action::Nothing => String::new(),
+        }
+    }
+}
+
 impl fmt::Display for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -293,6 +358,22 @@ mod tests {
 
     fn p(s: &str) -> Result<Action, ParseActionError> {
         s.parse()
+    }
+
+    #[test]
+    fn labels_for_people() {
+        let l = |s: &str| p(s).unwrap().label();
+        assert_eq!(l("key:ctrl+c"), "Copy");
+        assert_eq!(l("key:Super"), "Show all windows");
+        assert_eq!(l("key:Shift+Ctrl+Z"), "Redo");
+        assert_eq!(l("key:Ctrl+Alt+M"), "Ctrl+Alt+M");
+        assert_eq!(l("media:play-pause"), "Play or pause");
+        assert_eq!(l("media:mic-mute"), "Mute microphone");
+        assert_eq!(l("click:back"), "Back");
+        assert_eq!(l("none"), "");
+        for (text, _) in KNOWN_SHORTCUTS {
+            assert!(text.parse::<Shortcut>().is_ok(), "{text}");
+        }
     }
 
     #[test]

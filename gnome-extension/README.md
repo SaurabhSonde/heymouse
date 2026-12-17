@@ -4,6 +4,7 @@ A small extension for GNOME Shell 46 to 50 (Ubuntu 24.04 and newer). It does two
 
 - **Tells it which app is in front**, so per-app profiles work on Wayland. GNOME doesn't let other programs ask, so the extension sends the focused app's id (like `org.gnome.Terminal.desktop`) over the session bus. Nothing else: no window titles, no contents.
 - **Draws the action ring** at the pointer when the service asks, in the HeyMouse app's style, light or dark to match your desktop.
+- **Keeps the ring open until you click.** Press the ring button and the ring stays up: move the pointer onto a slot and click it, or click Cancel in the middle, click outside the ring, press Escape or press the ring button again to close it. Letting go of the button never runs anything. Arrow keys and Tab light slots and Enter picks.
 
 It only talks to `app.heymouse.Daemon1` and never starts the service itself. If the service isn't running it waits quietly.
 

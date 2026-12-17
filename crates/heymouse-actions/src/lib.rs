@@ -16,6 +16,8 @@
 //!   Wayland, the events reach every app on both.
 //! - [`GestureTracker`] turns movement while the gesture button is held into
 //!   a tap or a swipe, and [`GestureActions`] says what each one does.
+//! - [`RingTracker`] picks one of the action ring's eight slots from the
+//!   movement while the ring's button is held.
 //!
 //! Key codes are physical key positions (Linux `KEY_*` codes), the same as a
 //! real keyboard sends. On a non-QWERTY layout `Ctrl+Z` therefore presses
@@ -27,6 +29,7 @@ mod command;
 mod gesture;
 pub mod keys;
 mod output;
+mod ring;
 mod runner;
 mod shortcut;
 #[cfg(target_os = "linux")]
@@ -37,6 +40,7 @@ pub use command::spawn_command;
 pub use gesture::{Gesture, GestureActions, GestureSettings, GestureTracker, SwipeDirection};
 pub use keys::Key;
 pub use output::{EventKind, InputSink, RawEvent, RecordingSink};
+pub use ring::{RingSettings, RingTracker, RING_SLOTS};
 pub use runner::{Effect, Runner};
 pub use shortcut::{ParseShortcutError, Shortcut};
 #[cfg(target_os = "linux")]

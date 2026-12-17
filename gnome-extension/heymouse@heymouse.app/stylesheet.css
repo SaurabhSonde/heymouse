@@ -79,3 +79,28 @@
   color: rgb(110, 110, 116);
 }
 .heymouse-ring-dark .heymouse-ring-hint { color: rgb(142, 142, 148); }
+
+/* Shown in the hub while a tapped ring waits for a click. */
+.heymouse-ring-cancel {
+  margin-top: 4px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background-color: rgba(11, 11, 12, 0.06);
+  border: 1px solid rgba(11, 11, 12, 0.08);
+}
+.heymouse-ring-cancel:hover {
+  background-color: rgb(11, 11, 12);
+  border-color: rgb(11, 11, 12);
+  color: rgb(255, 255, 255);
+}
+.heymouse-ring-dark .heymouse-ring-cancel {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.heymouse-ring-dark .heymouse-ring-cancel:hover {
+  background-color: rgb(242, 242, 240);
+  border-color: rgb(242, 242, 240);
+  color: rgb(11, 11, 12);
+}

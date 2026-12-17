@@ -81,7 +81,7 @@ fn handle_effect(effect: Option<Effect>) {
         Some(Effect::SwitchProfile(p)) => {
             println!("  would switch to profile \"{p}\" (profiles come later)")
         }
-        Some(Effect::OpenRing) => println!("  would open the action ring (the ring comes later)"),
+        Some(Effect::OpenRing) => println!("  opens the action ring when heymoused runs it"),
     }
 }
 

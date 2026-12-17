@@ -49,6 +49,7 @@ evaljs() {
         --method org.gnome.Shell.Eval "$1"
 }
 export WAYLAND_DISPLAY=wayland-0 GDK_BACKEND=wayland GTK_A11Y=none LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo
+if [ -z "${SKIP_WINDOW:-}" ]; then
 zenity --info --text "HeyMouse test window" & pids+=($!)
 # A headless shell doesn't always hand a new window the focus, so focus
 # it once it's mapped, as a click would.
@@ -58,6 +59,9 @@ evaljs "const w = global.get_window_actors()[0].meta_window; w.activate(global.g
 wait_for 5 grep -qi '^focus gnome-shell ".*zenity' "$log" \
     || fail "zenity's focus wasn't reported; windows: $(evaljs "global.get_window_actors().map(a => a.meta_window.get_wm_class() + '/' + a.meta_window.has_focus()).join(' ')")"
 echo "ok: focus reported as $(grep -i zenity "$log" | tail -1 | cut -d' ' -f3)"
+else
+    echo "skip: focus test with a window (SKIP_WINDOW set)"
+fi
 
 emit() {
     gdbus call --session --dest app.heymouse.Daemon1 --object-path /app/heymouse/Daemon1 \
@@ -107,6 +111,110 @@ emit HighlightRingSlot '[5]'
 sleep 0.6
 shot ring-dark.png
 emit HideRing '[]'
+
+# A tapped ring stays open: the pointer lights a slot, a click picks it.
+centre() { # prints "cx cy" of the open ring
+    local x y w
+    IFS=, read -r _ _ x y w < <(ring_state | grep -o '"[^"]*"' | tr -d '"')
+    echo "$(( x + w / 2 )) $(( y + w / 2 ))"
+}
+pointer_to() { evaljs "globalThis.hmPointer.notify_absolute_motion(global.get_current_time() * 1000, $1, $2); 'moved'" >/dev/null; }
+click() {
+    evaljs "const C = imports.gi.Clutter; const t = global.get_current_time() * 1000; globalThis.hmPointer.notify_button(t, C.BUTTON_PRIMARY, C.ButtonState.PRESSED); globalThis.hmPointer.notify_button(t + 20000, C.BUTTON_PRIMARY, C.ButtonState.RELEASED); 'click'" >/dev/null
+}
+key() { # keyval name, e.g. Escape
+    evaljs "const C = imports.gi.Clutter; globalThis.hmKeys ??= C.get_default_backend().get_default_seat().create_virtual_device(C.InputDeviceType.KEYBOARD_DEVICE); const t = global.get_current_time() * 1000; hmKeys.notify_keyval(t, C.KEY_$1, C.KeyState.PRESSED); hmKeys.notify_keyval(t + 1000, C.KEY_$1, C.KeyState.RELEASED); 'key'" >/dev/null
+}
+picks() { grep -c '^pick ' "$log" || true; }
+closed() { case "$(ring_state)" in *"false,"*|*none*) return 0 ;; *) return 1 ;; esac; }
+
+pointer_to 640 400
+emit ShowRing "$labels"
+sleep 0.4
+emit PinRing '[]'
+sleep 0.3
+read -r cx cy < <(centre)
+pointer_to "$cx" "$cy"
+sleep 0.3
+shot ring-pinned-centre.png
+# A real mouse moves by steps, not jumps: move like one.
+evaljs "for (let i = 0; i < 12; i++) globalThis.hmPointer.notify_relative_motion(global.get_current_time() * 1000 + i * 8000, 10, 0); 'moved'" >/dev/null
+wait_for 3 grep -q '^hover 2$' "$log" || fail "no hover reported for the right slot"
+sleep 0.3
+shot ring-pinned.png
+cmp -s "$OUT/ring-pinned-centre.png" "$OUT/ring-pinned.png" && fail "the hovered slot didn't light up"
+echo "ok: pinned ring lights the slot under the pointer"
+click
+wait_for 3 grep -q '^pick 2$' "$log" || fail "click on the right slot wasn't picked"
+sleep 0.5
+closed || fail "ring still up after a pick: $(ring_state)"
+echo "ok: click picked slot 2 and closed the ring"
+
+emit ShowRing "$labels"
+sleep 0.4
+emit PinRing '[]'
+sleep 0.3
+key Up
+wait_for 3 grep -q '^hover 0$' "$log" || fail "Up didn't light the top slot"
+key Escape
+wait_for 3 grep -q '^pick -1$' "$log" || fail "Escape didn't close the ring with nothing picked"
+sleep 0.5
+closed || fail "ring still up after Escape"
+echo "ok: keys light slots, Escape closes with nothing picked"
+
+emit ShowRing "$labels"
+sleep 0.4
+emit PinRing '[]'
+sleep 0.3
+read -r cx cy < <(centre)
+pointer_to "$cx" "$cy"
+click
+wait_for 3 sh -c "[ \$(grep -c '^pick -1$' '$log') -ge 2 ]" || fail "a click in the middle didn't close the ring"
+sleep 0.5
+closed || fail "ring still up after a click in the middle"
+echo "ok: a click in the middle closes with nothing picked"
+
+before=$(picks)
+emit ShowRing "$labels"
+sleep 0.4
+emit PinRing '[]'
+sleep 0.3
+emit HideRing '[]'
+sleep 0.6
+closed || fail "pinned ring stayed up after HideRing"
+[ "$(picks)" = "$before" ] || fail "HideRing on a pinned ring reported a pick"
+# The pointer must be free again: a click now goes nowhere near the ring.
+pointer_to 100 100
+click
+sleep 0.3
+[ "$(picks)" = "$before" ] || fail "a click after the ring closed still reached it"
+echo "ok: another press closes a pinned ring and frees the pointer"
+
+# The service now sends ShowRing and PinRing together, on the press.
+# Taking the pointer must not look like the user switched apps: the
+# service would switch profile and close the ring the moment it opened.
+focuses() { grep -c '^focus ' "$log" || true; }
+cancels() { grep -c '^pick -1$' "$log" || true; }
+focused() { evaljs "String(global.display.focus_window?.get_wm_class() ?? null)" | cut -d"'" -f2; }
+pointer_to 640 400
+fbefore=$(focuses)
+cbefore=$(cancels)
+echo "info: focus before the ring: $(focused)"
+emit ShowRing "$labels"
+emit PinRing '[]'
+sleep 0.4
+echo "info: focus while the ring is up: $(focused)"
+closed && fail "the ring closed as it opened"
+key Escape
+wait_for 3 sh -c "[ \$(grep -c '^pick -1$' '$log') -gt $cbefore ]" || fail "Escape didn't close the ring"
+sleep 0.8
+echo "info: focus after the ring: $(focused)"
+[ "$(focuses)" = "$fbefore" ] || fail "opening the ring reported a focus change: $(grep '^focus ' "$log" | tail -2 | tr '\n' ' ')"
+if [ -z "${SKIP_WINDOW:-}" ]; then
+    focused | grep -qi zenity || fail "the window didn't get the keyboard back after the ring"
+    echo "ok: the window underneath has the keyboard again"
+fi
+echo "ok: opening and closing the ring reports no focus change"
 
 # The ring must give up if the service vanishes mid-press.
 emit ShowRing "$labels"

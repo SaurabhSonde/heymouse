@@ -20,7 +20,7 @@
 //! sources read it differently, so HeyMouse keeps it raw and only ever sends
 //! intensities 0 to 100.
 
-use crate::device::Device;
+use crate::device::{Device, FeatureInfo};
 use crate::error::{Error, Result};
 use crate::feature_ids::HAPTIC;
 use crate::transport::Transport;
@@ -156,6 +156,54 @@ impl HapticStrength {
             (true, 38..=75) => HapticStrength::Medium,
             (true, _) => HapticStrength::Strong,
         }
+    }
+}
+
+/// What playing a waveform needs, read once while the mouse stays
+/// connected, so each tick after that is a single request. The action ring
+/// ticks as the pointer crosses into each slot, and three requests per tick
+/// would lag behind a quick flick over Bluetooth.
+///
+/// Only made on a [verified version](VERIFIED_VERSIONS). Throw it away
+/// when the mouse sleeps or reconnects: a new connection may number its
+/// features differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HapticPlayer {
+    feature: FeatureInfo,
+    capabilities: HapticCapabilities,
+}
+
+impl HapticPlayer {
+    pub fn capabilities(&self) -> HapticCapabilities {
+        self.capabilities
+    }
+}
+
+impl<T: Transport> Device<T> {
+    /// Reads what [`play_haptic_with`](Self::play_haptic_with) needs.
+    /// Refused on versions not yet checked.
+    pub fn haptic_player(&mut self) -> Result<HapticPlayer> {
+        self.check_haptics_version()?;
+        let capabilities = self.haptic_capabilities()?;
+        let feature = self
+            .feature(HAPTIC)?
+            .ok_or(Error::FeatureNotSupported(HAPTIC))?;
+        Ok(HapticPlayer {
+            feature,
+            capabilities,
+        })
+    }
+
+    /// Plays a waveform with what `player` read earlier: one request.
+    /// Refused, without sending anything, if the mouse didn't list it.
+    pub fn play_haptic_with(&mut self, player: &HapticPlayer, waveform: Waveform) -> Result<()> {
+        if !player.capabilities.supports(waveform) {
+            return Err(Error::Refused("this mouse doesn't have that waveform"));
+        }
+        // Lets `call` find the feature without asking the mouse again.
+        self.remember(player.feature);
+        self.call(HAPTIC, 4, &[waveform.id()])?;
+        Ok(())
     }
 }
 
@@ -391,6 +439,46 @@ mod tests {
             dev.play_haptic(Waveform::Knock),
             Err(Error::FeatureNotSupported(0x19B0))
         ));
+        drop(dev);
+        assert!(mock.is_done());
+    }
+
+    #[test]
+    fn a_player_plays_with_one_request_each() {
+        let mut mock = found(0)
+            .expect(&[0x10, 0xFF, 0x0C, 0x02], &[&caps(0x02)])
+            .expect(
+                &[0x10, 0xFF, 0x0C, 0x43, 0x04],
+                &[&[0x11, 0xFF, 0x0C, 0x43]],
+            )
+            .expect(
+                &[0x10, 0xFF, 0x0C, 0x41, 0x01],
+                &[&[0x11, 0xFF, 0x0C, 0x41]],
+            );
+        let mut dev = Device::new(&mut mock, 0xFF);
+        let player = dev.haptic_player().unwrap();
+        assert!(player.capabilities().supports(Waveform::SubtleCollision));
+        dev.play_haptic_with(&player, Waveform::SubtleCollision)
+            .unwrap();
+        assert!(matches!(
+            dev.play_haptic_with(&player, Waveform::Firework),
+            Err(Error::Refused(_))
+        ));
+        drop(dev);
+        // A fresh Device, as the service makes for each report: still one
+        // request, no feature lookup.
+        let mut dev = Device::new(&mut mock, 0xFF);
+        dev.play_haptic_with(&player, Waveform::DampStateChange)
+            .unwrap();
+        drop(dev);
+        assert!(mock.is_done());
+    }
+
+    #[test]
+    fn no_player_on_an_unchecked_version() {
+        let mut mock = found(3);
+        let mut dev = Device::new(&mut mock, 0xFF);
+        assert!(matches!(dev.haptic_player(), Err(Error::Refused(_))));
         drop(dev);
         assert!(mock.is_done());
     }
