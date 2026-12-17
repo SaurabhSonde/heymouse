@@ -5,8 +5,9 @@
 //! `report_descriptor`. We keep a node when:
 //!
 //! 1. the vendor is Logitech (`046d`),
-//! 2. its report descriptor declares the HID++ vendor collection
-//!    (usage page `0xFF00`) with the long report ID `0x11`, and
+//! 2. its report descriptor has HID++ reports (input report `0x10` of 6
+//!    bytes or `0x11` of 19 bytes; the usage page differs between
+//!    receivers and Bluetooth mice, so it is not checked), and
 //! 3. it is not a child node that the `hid-logitech-dj` driver creates for
 //!    each paired device. Those sit inside the receiver's own HID device
 //!    folder; we talk to such devices through the receiver node instead, so
@@ -126,14 +127,34 @@ pub fn parse_uevent(text: &str) -> Option<Uevent> {
     })
 }
 
-/// True if a HID report descriptor declares the HID++ vendor collection:
-/// usage page `0xFF00` and long report ID `0x11`.
+/// True if a HID report descriptor has HID++ reports: an input report
+/// `0x10` of 6 bytes (short) or `0x11` of 19 bytes (long), after the
+/// report ID.
+///
+/// This is the same rule Solaar uses. It doesn't look at the usage page:
+/// Bolt and Unifying receivers put HID++ on vendor page `0xFF00`, but
+/// newer mice over Bluetooth (the MX Master 4 among them) use `0xFF43`,
+/// and an earlier version of this check that wanted `0xFF00` missed them.
 ///
 /// Walks the descriptor item by item instead of searching for byte
 /// patterns, so data bytes that happen to look like items don't count.
 pub fn descriptor_has_hidpp(desc: &[u8]) -> bool {
-    let mut vendor_page = false;
-    let mut long_report = false;
+    let bits = input_report_bits(desc);
+    let size = |id: u8| bits.iter().find(|(r, _)| *r == id).map(|(_, b)| *b);
+    size(0x10) == Some(6 * 8) || size(0x11) == Some(19 * 8)
+}
+
+/// Total input bits for each report ID in a descriptor.
+fn input_report_bits(desc: &[u8]) -> Vec<(u8, u32)> {
+    #[derive(Clone, Copy, Default)]
+    struct Globals {
+        report_id: u8,
+        report_size: u32,
+        report_count: u32,
+    }
+    let mut g = Globals::default();
+    let mut stack: Vec<Globals> = Vec::new();
+    let mut out: Vec<(u8, u32)> = Vec::new();
     let mut i = 0;
     while i < desc.len() {
         let prefix = desc[i];
@@ -154,15 +175,26 @@ pub fn descriptor_has_hidpp(desc: &[u8]) -> bool {
             .rev()
             .fold(0u32, |acc, &b| (acc << 8) | u32::from(b));
         match tag {
-            // Usage Page (global item)
-            0x04 if value == 0xFF00 => vendor_page = true,
-            // Report ID (global item)
-            0x84 if value == 0x11 => long_report = true,
+            // Input (main item)
+            0x80 => {
+                let add = g.report_size.saturating_mul(g.report_count);
+                match out.iter_mut().find(|(r, _)| *r == g.report_id) {
+                    Some((_, b)) => *b = b.saturating_add(add),
+                    None => out.push((g.report_id, add)),
+                }
+            }
+            // Report Size, Report ID, Report Count (global items)
+            0x74 => g.report_size = value,
+            0x84 => g.report_id = u8::try_from(value).unwrap_or(0),
+            0x94 => g.report_count = value,
+            // Push and Pop
+            0xA4 => stack.push(g),
+            0xB4 => g = stack.pop().unwrap_or_default(),
             _ => {}
         }
         i += 1 + size;
     }
-    vendor_page && long_report
+    out
 }
 
 /// True if a HID device folder name looks like `0003:046D:C548.0003`.
@@ -180,11 +212,66 @@ fn is_hid_device_name(name: &str) -> bool {
         && seq.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+/// Why a Logitech hidraw node was not used. Shown by `heymouse-cli` when
+/// nothing is found, so a missed device can be diagnosed from one command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Skip {
+    /// Not a Logitech device. Never reported.
+    NotLogitech,
+    /// A per-device node under a receiver; the receiver node is used.
+    ReceiverChild,
+    /// The report descriptor has no HID++ reports. Lists the input report
+    /// IDs and their sizes in bytes, to compare with what HID++ needs.
+    NoHidppReports(Vec<(u8, u32)>),
+    /// A sysfs file could not be read.
+    Unreadable(String),
+}
+
+impl std::fmt::Display for Skip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Skip::NotLogitech => write!(f, "not a Logitech device"),
+            Skip::ReceiverChild => {
+                write!(f, "belongs to a receiver; used through the receiver")
+            }
+            Skip::NoHidppReports(reports) => {
+                write!(f, "no HID++ reports in its descriptor (input reports:")?;
+                if reports.is_empty() {
+                    write!(f, " none")?;
+                }
+                for (id, bytes) in reports {
+                    write!(f, " 0x{id:02X}={bytes}B")?;
+                }
+                write!(f, ")")
+            }
+            Skip::Unreadable(what) => write!(f, "could not read {what}"),
+        }
+    }
+}
+
 /// Reads one `hidrawN` entry. `class_dir` is `/sys/class/hidraw/hidrawN`.
 /// Returns `None` for nodes that are not Logitech HID++ nodes.
 pub fn inspect_node(class_dir: &Path, dev_dir: &Path) -> Option<HidppNode> {
-    let node_name = class_dir.file_name()?.to_str()?.to_string();
-    let device = fs::canonicalize(class_dir.join("device")).ok()?;
+    classify_node(class_dir, dev_dir).ok()
+}
+
+/// Like [`inspect_node`], but says why a node was not used.
+pub fn classify_node(class_dir: &Path, dev_dir: &Path) -> Result<HidppNode, Skip> {
+    let node_name = class_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| Skip::Unreadable("node name".into()))?
+        .to_string();
+    let device = fs::canonicalize(class_dir.join("device"))
+        .map_err(|_| Skip::Unreadable("device link".into()))?;
+
+    let uevent = fs::read_to_string(device.join("uevent"))
+        .ok()
+        .and_then(|t| parse_uevent(&t))
+        .ok_or_else(|| Skip::Unreadable("uevent".into()))?;
+    if uevent.vendor_id != LOGITECH_VENDOR_ID {
+        return Err(Skip::NotLogitech);
+    }
 
     // Skip the per-device children that hid-logitech-dj creates under a
     // receiver: their parent folder is another HID device.
@@ -194,17 +281,18 @@ pub fn inspect_node(class_dir: &Path, dev_dir: &Path) -> Option<HidppNode> {
         .and_then(|n| n.to_str())
     {
         if is_hid_device_name(parent) {
-            return None;
+            return Err(Skip::ReceiverChild);
         }
     }
 
-    let uevent = parse_uevent(&fs::read_to_string(device.join("uevent")).ok()?)?;
-    if uevent.vendor_id != LOGITECH_VENDOR_ID {
-        return None;
-    }
-    let desc = fs::read(device.join("report_descriptor")).ok()?;
+    let desc = fs::read(device.join("report_descriptor"))
+        .map_err(|_| Skip::Unreadable("report_descriptor".into()))?;
     if !descriptor_has_hidpp(&desc) {
-        return None;
+        let reports = input_report_bits(&desc)
+            .into_iter()
+            .map(|(id, bits)| (id, bits / 8))
+            .collect();
+        return Err(Skip::NoHidppReports(reports));
     }
     let bus = Bus::from_code(uevent.bus);
     let receiver = if bus == Bus::Usb {
@@ -220,7 +308,7 @@ pub fn inspect_node(class_dir: &Path, dev_dir: &Path) -> Option<HidppNode> {
     } else {
         None
     };
-    Some(HidppNode {
+    Ok(HidppNode {
         dev_path: dev_dir.join(node_name),
         bus,
         vendor_id: uevent.vendor_id,
@@ -228,6 +316,36 @@ pub fn inspect_node(class_dir: &Path, dev_dir: &Path) -> Option<HidppNode> {
         name: uevent.name,
         receiver,
     })
+}
+
+/// Every Logitech hidraw node that [`scan_at`] did not use, with the
+/// reason, as `(node path, uevent name, reason)`.
+pub fn skipped_at(sys_class_hidraw: &Path, dev_dir: &Path) -> Vec<(PathBuf, String, Skip)> {
+    let mut out = Vec::new();
+    let Ok(entries) = fs::read_dir(sys_class_hidraw) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let class_dir = entry.path();
+        if let Err(skip) = classify_node(&class_dir, dev_dir) {
+            if skip == Skip::NotLogitech {
+                continue;
+            }
+            let name = fs::read_to_string(class_dir.join("device/uevent"))
+                .ok()
+                .and_then(|t| parse_uevent(&t))
+                .map(|u| u.name)
+                .unwrap_or_default();
+            out.push((dev_dir.join(entry.file_name()), name, skip));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// Every Logitech hidraw node on this machine that was not used.
+pub fn skipped() -> Vec<(PathBuf, String, Skip)> {
+    skipped_at(Path::new("/sys/class/hidraw"), Path::new("/dev"))
 }
 
 /// Lists every Logitech HID++ node. `sys_class_hidraw` is normally
@@ -280,6 +398,24 @@ mod tests {
         0x75, 0x08, 0x95, 0x13, 0x09, 0x02, 0x81, 0x00, 0x09, 0x02, 0x91, 0x00, 0xC0,
     ];
 
+    /// The HID++ part of a Bluetooth MX mouse: vendor page 0xFF43, long
+    /// report 0x11 only. An earlier check wanted page 0xFF00 and missed it.
+    const BT_DESC: &[u8] = &[
+        0x06, 0x43, 0xFF, // Usage Page (Vendor 0xFF43)
+        0x0A, 0x02, 0x02, // Usage (0x0202)
+        0xA1, 0x01, // Collection (Application)
+        0x85, 0x11, // Report ID (0x11)
+        0x75, 0x08, // Report Size (8)
+        0x95, 0x13, // Report Count (19)
+        0x15, 0x00, // Logical Minimum (0)
+        0x26, 0xFF, 0x00, // Logical Maximum (255)
+        0x09, 0x02, // Usage (2)
+        0x81, 0x00, // Input
+        0x09, 0x02, // Usage (2)
+        0x91, 0x00, // Output
+        0xC0, // End Collection
+    ];
+
     /// A plain mouse descriptor: generic desktop page, no HID++.
     const MOUSE_DESC: &[u8] = &[
         0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x02, 0x09, 0x01, 0xA1, 0x00, 0x05, 0x09, 0x19,
@@ -295,6 +431,25 @@ mod tests {
             0x06, 0x00, 0xFF, 0x27, 0x85, 0x11, 0x00, 0x00
         ]));
         assert!(!descriptor_has_hidpp(&[]));
+        // Bluetooth: page 0xFF43, only the long report.
+        assert!(descriptor_has_hidpp(BT_DESC));
+        // Report 0x11 with the wrong size is not HID++.
+        assert!(!descriptor_has_hidpp(&[
+            0x06, 0x43, 0xFF, 0xA1, 0x01, 0x85, 0x11, 0x75, 0x08, 0x95, 0x10, 0x81, 0x00, 0xC0
+        ]));
+        // Push/Pop restore the report size.
+        assert!(descriptor_has_hidpp(&[
+            0x85, 0x11, 0x75, 0x08, 0xA4, 0x75, 0x10, 0xB4, 0x95, 0x13, 0x81, 0x00
+        ]));
+    }
+
+    #[test]
+    fn skip_reasons_read_well() {
+        assert_eq!(
+            Skip::NoHidppReports(vec![(0x02, 8), (0x11, 16)]).to_string(),
+            "no HID++ reports in its descriptor (input reports: 0x02=8B 0x11=16B)"
+        );
+        assert_eq!(input_report_bits(BT_DESC), vec![(0x11, 152)]);
     }
 
     #[test]
@@ -376,8 +531,8 @@ mod tests {
             "bt/hci0/hci0:1",
             "0005:046D:B042.0007",
             "hidraw7",
-            "HID_ID=0005:0000046D:0000B042\nHID_NAME=MX Master 4\n",
-            HIDPP_DESC,
+            "HID_ID=0005:0000046D:0000B042\nHID_NAME=Logitech MX Master 4\n",
+            BT_DESC,
         );
         // Not Logitech.
         fake_node(
@@ -404,6 +559,20 @@ mod tests {
         assert_eq!(bt.receiver, None);
         assert_eq!(bt.device_indexes(), vec![0xFF]);
         assert!(bt.long_only());
+
+        // The other Logitech nodes are explained; the non-Logitech one isn't.
+        let skipped = skipped_at(&root.join("class/hidraw"), Path::new("/dev"));
+        let reasons: Vec<_> = skipped
+            .iter()
+            .map(|(p, _, r)| (p.to_str().unwrap(), r.clone()))
+            .collect();
+        assert_eq!(
+            reasons,
+            vec![
+                ("/dev/hidraw1", Skip::NoHidppReports(vec![(0x02, 0)])),
+                ("/dev/hidraw5", Skip::ReceiverChild),
+            ]
+        );
     }
 
     #[test]

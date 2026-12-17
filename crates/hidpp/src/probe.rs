@@ -61,6 +61,38 @@ pub fn probe_slot<T: Transport>(
     }))
 }
 
+/// How many times [`probe_slot_retrying`] asks a directly connected mouse.
+pub const DIRECT_PROBE_TRIES: u32 = 3;
+
+/// Pause between tries, so a Bluetooth mouse that was asleep has time to
+/// wake up and reconnect.
+pub const RETRY_PAUSE: Duration = Duration::from_millis(250);
+
+/// Like [`probe_slot`], but asks again when nothing answers. A mouse on
+/// Bluetooth often misses the first request after it has been idle, while
+/// it wakes up; one timeout then means "asleep", not "not there". Each try
+/// is the same read-only ping. Receiver slots get one try, since an empty
+/// slot answers at once and six slots times three tries would be slow.
+pub fn probe_slot_retrying<T: Transport>(
+    transport: &mut T,
+    index: u8,
+    long_only: bool,
+    tries: u32,
+    pause: Duration,
+) -> Result<Option<DeviceSummary>> {
+    let mut last = Ok(None);
+    for attempt in 0..tries.max(1) {
+        if attempt > 0 {
+            std::thread::sleep(pause);
+        }
+        last = probe_slot(&mut *transport, index, long_only);
+        if !matches!(last, Ok(None)) {
+            return last;
+        }
+    }
+    last
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +113,32 @@ mod tests {
         let mut mock =
             MockTransport::new().expect(&[0x10, 0x02, 0x00, 0x11, 0x00, 0x00, 0x5A], &[]);
         assert_eq!(probe_slot(&mut mock, 2, false).unwrap(), None);
+    }
+
+    #[test]
+    fn retries_a_mouse_that_was_asleep() {
+        let ping = [0x11, 0xFF, 0x00, 0x11, 0x00, 0x00, 0x5A];
+        let mut mock = MockTransport::new()
+            // First ping: no answer while the mouse wakes up.
+            .expect(&ping, &[])
+            // Second ping: a HID++ 1.0 answer, so we stop there.
+            .expect(&ping, &[&[0x10, 0xFF, 0x8F, 0x00, 0x11, 0x01]]);
+        let s = probe_slot_retrying(&mut mock, 0xFF, true, 3, Duration::ZERO)
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.protocol.major, 1);
+        assert!(mock.is_done());
+    }
+
+    #[test]
+    fn gives_up_after_the_last_try() {
+        let ping = [0x11, 0xFF, 0x00, 0x11, 0x00, 0x00, 0x5A];
+        let mut mock = MockTransport::new().expect(&ping, &[]).expect(&ping, &[]);
+        assert_eq!(
+            probe_slot_retrying(&mut mock, 0xFF, true, 2, Duration::ZERO).unwrap(),
+            None
+        );
+        assert!(mock.is_done());
     }
 
     #[test]
