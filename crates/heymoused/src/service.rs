@@ -5,6 +5,12 @@
 //! receiver saying a mouse came back, and handles what the D-Bus interface
 //! passes on. Mice are only ever sent settings the `hidpp` crate allows;
 //! nothing here talks to the mouse directly.
+//!
+//! Buttons the active profile changes are diverted, and their presses are
+//! read in the same loop and carried out through a virtual keyboard and
+//! mouse (uinput). On a clean stop (Ctrl+C or `systemctl --user stop`)
+//! every button is given back; if the service is killed, the mouse gives
+//! them back itself the next time it sleeps.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,22 +22,28 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use hidpp::discovery::{self, Bus as HidBus, HidppNode, ReceiverKind};
+use hidpp::features::reprog_controls::ButtonEdge;
 use hidpp::hidraw::Hidraw;
 use hidpp::probe::probe_slot;
-use hidpp::{Device, Transport};
+use hidpp::{Device, Report, Transport};
+
+use heymouse_actions::{Runner, UinputSink};
 
 use crate::apply::apply;
+use crate::buttons::Output;
 use crate::conflicts;
 use crate::dbus::{Bus, Command, StartError};
 use crate::link::{self, LinkEvent};
+use crate::mouse_buttons::{run_outputs, SlotButtons};
 use crate::shared::{DeviceInfo, Focus, Shared, State};
 
 /// How often to look for new nodes and a changed settings file.
 const SCAN_EVERY: Duration = Duration::from_secs(2);
 /// How often to look for Solaar and logiops.
 const CONFLICTS_EVERY: Duration = Duration::from_secs(10);
-/// How long to listen on each node per turn.
-const LISTEN: Duration = Duration::from_millis(100);
+/// How long one turn listens, shared between the open nodes. Short, so a
+/// press on one receiver never waits long behind another.
+const LISTEN: Duration = Duration::from_millis(40);
 /// A mouse that just woke up may not answer at once.
 const WAKE_TRIES: [Duration; 3] = [
     Duration::from_millis(300),
@@ -42,6 +54,46 @@ const WAKE_TRIES: [Duration; 3] = [
 struct OpenNode {
     info: HidppNode,
     hidraw: Hidraw,
+    /// Button state for each mouse on this node, by slot.
+    buttons: BTreeMap<u8, SlotButtons>,
+    /// Reports that arrived while the service was waiting for a reply.
+    pending: Vec<Report>,
+}
+
+impl OpenNode {
+    fn new(info: HidppNode, hidraw: Hidraw) -> Self {
+        OpenNode {
+            info,
+            hidraw,
+            buttons: BTreeMap::new(),
+            pending: Vec::new(),
+        }
+    }
+}
+
+/// What the loop needs to handle buttons.
+struct Input {
+    /// False with `--once`: diverting buttons and then exiting would leave
+    /// them dead until the mouse sleeps.
+    enabled: bool,
+    /// The virtual keyboard and mouse, when /dev/uinput could be opened.
+    runner: Option<Runner<UinputSink>>,
+}
+
+impl Input {
+    /// Lifts keys held for buttons that are gone. Releases need no mouse.
+    fn release(&mut self, outputs: Vec<Output>) {
+        let Some(r) = self.runner.as_mut() else {
+            return;
+        };
+        for out in outputs {
+            if let Output::Release(cid) = out {
+                if let Err(e) = r.release(cid) {
+                    eprintln!("could not lift a held key: {e}");
+                }
+            }
+        }
+    }
 }
 
 impl OpenNode {
@@ -99,7 +151,16 @@ fn reload_if_changed(shared: &Shared, last_modified: &mut Option<SystemTime>) ->
 /// Probes `slot` on `node` and, if it is a mouse, sends the settings and
 /// records it. Returns `None` if nothing answered, otherwise whether the
 /// device list changed.
-fn apply_to_slot(node: &mut OpenNode, slot: u8, shared: &Shared) -> Option<bool> {
+///
+/// `fresh` means the mouse just appeared or woke up, so it has forgotten
+/// any diverted buttons and they are read again.
+fn apply_to_slot(
+    node: &mut OpenNode,
+    slot: u8,
+    shared: &Shared,
+    input: &mut Input,
+    fresh: bool,
+) -> Option<bool> {
     let long_only = node.info.long_only();
     let summary = match probe_slot(&mut node.hidraw, slot, long_only) {
         Ok(Some(s)) => s,
@@ -115,7 +176,10 @@ fn apply_to_slot(node: &mut OpenNode, slot: u8, shared: &Shared) -> Option<bool>
     }
     let name = summary.name.clone().unwrap_or_else(|| "Mouse".into());
     println!("{name} ({}, slot {slot}):", node.info.dev_path.display());
-    let config = shared.lock().config.clone();
+    let (config, profile) = {
+        let s = shared.lock();
+        (s.config.clone(), s.active.id.clone())
+    };
     let info = DeviceInfo {
         id: format!("{}/{slot}", node.short_name()),
         name,
@@ -126,23 +190,105 @@ fn apply_to_slot(node: &mut OpenNode, slot: u8, shared: &Shared) -> Option<bool>
     for line in apply(&mut dev, &config) {
         println!("  {line}");
     }
+    if input.enabled {
+        if fresh {
+            if let Some(mut old) = node.buttons.remove(&slot) {
+                input.release(old.forget());
+            }
+        }
+        if let Some(b) = node.buttons.get_mut(&slot) {
+            let out = b.set_profile(&config, &profile);
+            input.release(out);
+        } else {
+            match SlotButtons::open(&mut dev, &config, &profile) {
+                Ok(Some(b)) => {
+                    node.buttons.insert(slot, b);
+                }
+                Ok(None) => println!("  {:<14} not on this mouse", "buttons"),
+                Err(e) => println!("  {:<14} failed: {e}", "buttons"),
+            }
+        }
+        if let Some(b) = node.buttons.get_mut(&slot) {
+            for line in b.sync(&mut dev, input.runner.is_some()) {
+                println!("  {:<14} {line}", "buttons");
+            }
+        }
+    }
+    node.pending.extend(dev.take_events());
     Some(shared.lock().upsert_device(info))
 }
 
 /// Returns whether the device list changed.
-fn apply_to_node(node: &mut OpenNode, shared: &Shared) -> bool {
+fn apply_to_node(node: &mut OpenNode, shared: &Shared, input: &mut Input, fresh: bool) -> bool {
     let mut changed = false;
     for slot in node.info.device_indexes() {
-        changed |= apply_to_slot(node, slot, shared).unwrap_or(false);
+        changed |= apply_to_slot(node, slot, shared, input, fresh).unwrap_or(false);
     }
     changed
 }
 
+/// Moves every mouse's buttons to the active profile, after it changed.
+fn retarget_buttons(nodes: &mut BTreeMap<PathBuf, OpenNode>, shared: &Shared, input: &mut Input) {
+    let (config, profile) = {
+        let s = shared.lock();
+        (s.config.clone(), s.active.id.clone())
+    };
+    for node in nodes.values_mut() {
+        let long_only = node.info.long_only();
+        for (slot, b) in node.buttons.iter_mut() {
+            let out = b.set_profile(&config, &profile);
+            input.release(out);
+            let mut dev = Device::new(&mut node.hidraw, *slot).with_long_only(long_only);
+            for line in b.sync(&mut dev, input.runner.is_some()) {
+                println!("{}: {line}", node.info.dev_path.display());
+            }
+            node.pending.extend(dev.take_events());
+        }
+    }
+}
+
+/// Handles one report that isn't about the receiver's link: a button
+/// press or movement for a diverted button.
+fn handle_report(node: &mut OpenNode, report: &Report, input: &mut Input, news: &mut News) {
+    let slot = report.device_index();
+    let device = format!("{}/{slot}", node.short_name());
+    let long_only = node.info.long_only();
+    let Some(b) = node.buttons.get_mut(&slot) else {
+        return;
+    };
+    let Some((edges, outputs)) = b.report(report) else {
+        return;
+    };
+    for e in edges {
+        news.buttons.push(match e {
+            ButtonEdge::Pressed(cid) => (device.clone(), cid, true),
+            ButtonEdge::Released(cid) => (device.clone(), cid, false),
+        });
+    }
+    if outputs.is_empty() {
+        return;
+    }
+    let mut dev = Device::new(&mut node.hidraw, slot).with_long_only(long_only);
+    for line in run_outputs(outputs, &mut dev, input.runner.as_mut()) {
+        println!("{device}: {line}");
+    }
+    node.pending.extend(dev.take_events());
+}
+
+/// Picks the profile again after the focus or the settings changed.
+fn refresh_profile(shared: &Shared, news: &mut News) {
+    let mut state = shared.lock();
+    if state.update_active_profile() {
+        println!("profile: {}", state.active.name);
+        news.profile = true;
+    }
+}
+
 /// After a link-up, the mouse can take a moment to answer.
-fn apply_after_wake(node: &mut OpenNode, slot: u8, shared: &Shared) -> bool {
+fn apply_after_wake(node: &mut OpenNode, slot: u8, shared: &Shared, input: &mut Input) -> bool {
     for wait in WAKE_TRIES {
         thread::sleep(wait);
-        if let Some(changed) = apply_to_slot(node, slot, shared) {
+        if let Some(changed) = apply_to_slot(node, slot, shared, input, true) {
             return changed;
         }
     }
@@ -160,18 +306,12 @@ struct News {
     config: bool,
     focus: bool,
     profile: bool,
+    /// Presses of diverted buttons: device id, control id, pressed.
+    buttons: Vec<(String, u16, bool)>,
 }
 
 impl News {
-    fn send(mut self, bus: Option<&Bus>, shared: &Shared) {
-        // A new focus or new settings can mean a new profile.
-        if self.focus || self.config {
-            let mut state = shared.lock();
-            if state.update_active_profile() {
-                println!("profile: {}", state.active.name);
-                self.profile = true;
-            }
-        }
+    fn send(self, bus: Option<&Bus>, shared: &Shared) {
         let Some(bus) = bus else { return };
         if self.devices {
             bus.devices_changed();
@@ -186,6 +326,9 @@ impl News {
         if self.profile {
             let active = shared.lock().active.clone();
             bus.active_profile_changed(&active);
+        }
+        for (device, cid, pressed) in &self.buttons {
+            bus.button_pressed(device, *cid, *pressed);
         }
     }
 }
@@ -253,6 +396,25 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
         }
     };
 
+    let mut input = Input {
+        enabled: !once,
+        runner: None,
+    };
+    if !once {
+        match UinputSink::new() {
+            Ok(sink) => input.runner = Some(Runner::new(sink)),
+            Err(e) => {
+                eprintln!("could not open /dev/uinput ({e}); buttons will keep their normal jobs");
+                if e.kind() == std::io::ErrorKind::PermissionDenied {
+                    eprintln!(
+                        "for now, allow it with: sudo setfacl -m u:$USER:rw /dev/uinput \
+                         (the packages will add a udev rule for this)"
+                    );
+                }
+            }
+        }
+    }
+
     let stop = Arc::new(AtomicBool::new(false));
     {
         let stop = stop.clone();
@@ -287,6 +449,9 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                     news.devices |= shared
                         .lock()
                         .remove_devices(&format!("{}/", node.short_name()));
+                    for b in node.buttons.values_mut() {
+                        input.release(b.forget());
+                    }
                 }
                 keep
             });
@@ -299,8 +464,8 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                 }
                 match Hidraw::open(&info.dev_path) {
                     Ok(hidraw) => {
-                        let mut node = OpenNode { info, hidraw };
-                        news.devices |= apply_to_node(&mut node, &shared);
+                        let mut node = OpenNode::new(info, hidraw);
+                        news.devices |= apply_to_node(&mut node, &shared, &mut input, true);
                         nodes.insert(node.info.dev_path.clone(), node);
                     }
                     Err(e) => {
@@ -329,8 +494,9 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
             }
             if reload_if_changed(&shared, &mut last_modified) {
                 news.config = true;
+                refresh_profile(&shared, &mut news);
                 for node in nodes.values_mut() {
-                    news.devices |= apply_to_node(node, &shared);
+                    news.devices |= apply_to_node(node, &shared, &mut input, false);
                 }
             }
             if Instant::now() >= next_conflicts {
@@ -349,11 +515,20 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                     // The file was just written; don't reload it again.
                     last_modified = modified(&shared.lock().path);
                     news.config = true;
+                    refresh_profile(&shared, &mut news);
                     for node in nodes.values_mut() {
-                        news.devices |= apply_to_node(node, &shared);
+                        news.devices |= apply_to_node(node, &shared, &mut input, false);
                     }
                 }
-                Command::FocusChanged => news.focus = true,
+                Command::FocusChanged => {
+                    news.focus = true;
+                    if !news.config {
+                        refresh_profile(&shared, &mut news);
+                        if news.profile {
+                            retarget_buttons(&mut nodes, &shared, &mut input);
+                        }
+                    }
+                }
             }
         }
 
@@ -363,32 +538,77 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
             continue;
         }
         let mut gone = Vec::new();
+        let wait = LISTEN / nodes.len().max(1) as u32;
         for (path, node) in nodes.iter_mut() {
-            match node.hidraw.read(&mut buf, LISTEN) {
-                Ok(0) => {}
-                Ok(n) => match link::parse(&buf[..n]) {
-                    Some(LinkEvent::Up { slot, .. }) if node.info.receiver.is_some() => {
-                        news.devices |= apply_after_wake(node, slot, &shared);
+            // Reports that came in while the service was waiting for a
+            // reply go first, in order.
+            for report in std::mem::take(&mut node.pending) {
+                handle_report(node, &report, &mut input, &mut news);
+            }
+            // Wait briefly for the first report, then take every report
+            // already queued, so fast movement during a gesture never
+            // falls behind.
+            let mut timeout = wait;
+            loop {
+                match node.hidraw.read(&mut buf, timeout) {
+                    Ok(0) => break,
+                    Ok(n) => match link::parse(&buf[..n]) {
+                        Some(LinkEvent::Up { slot, .. }) if node.info.receiver.is_some() => {
+                            news.devices |= apply_after_wake(node, slot, &shared, &mut input);
+                        }
+                        Some(LinkEvent::Down { slot }) => {
+                            println!("{}: slot {slot} went to sleep or away", path.display());
+                            news.devices |= shared
+                                .lock()
+                                .remove_devices(&format!("{}/{slot}", node.short_name()));
+                            if let Some(mut b) = node.buttons.remove(&slot) {
+                                input.release(b.forget());
+                            }
+                        }
+                        Some(_) => {}
+                        None => {
+                            if let Ok(report) = Report::parse(&buf[..n]) {
+                                handle_report(node, &report, &mut input, &mut news);
+                            }
+                        }
+                    },
+                    Err(_) => {
+                        gone.push(path.clone());
+                        break;
                     }
-                    Some(LinkEvent::Down { slot }) => {
-                        println!("{}: slot {slot} went to sleep or away", path.display());
-                        news.devices |= shared
-                            .lock()
-                            .remove_devices(&format!("{}/{slot}", node.short_name()));
-                    }
-                    _ => {}
-                },
-                Err(_) => gone.push(path.clone()),
+                }
+                timeout = Duration::ZERO;
             }
         }
         for p in gone {
-            if let Some(node) = nodes.remove(&p) {
+            if let Some(mut node) = nodes.remove(&p) {
                 news.devices |= shared
                     .lock()
                     .remove_devices(&format!("{}/", node.short_name()));
+                for b in node.buttons.values_mut() {
+                    input.release(b.forget());
+                }
             }
         }
         news.send(bus.as_ref(), &shared);
+    }
+
+    // A clean stop: give every button back and lift anything held.
+    for node in nodes.values_mut() {
+        let long_only = node.info.long_only();
+        for (slot, b) in node.buttons.iter_mut() {
+            input.release(b.forget_holds());
+            let mut dev = Device::new(&mut node.hidraw, *slot).with_long_only(long_only);
+            for line in b.give_back(&mut dev) {
+                eprintln!("{}: {line}", node.info.dev_path.display());
+            }
+        }
+    }
+    if let Some(r) = input.runner.as_mut() {
+        let _ = r.release_all();
+    }
+    if !once {
+        println!("stopped");
     }
     ExitCode::SUCCESS
 }

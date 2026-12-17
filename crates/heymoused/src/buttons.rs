@@ -1,0 +1,443 @@
+//! What the mouse's buttons do in the active profile.
+//!
+//! This part only decides; it doesn't touch the mouse or send input, so
+//! it can be tested on its own. The service loop feeds it the presses and
+//! movement the mouse reports for diverted buttons and carries out the
+//! [`Output`]s it returns.
+//!
+//! A button is only diverted when the profile gives it something other
+//! than its normal job, so with the default settings Back, Forward, the
+//! middle and right buttons and the wheel-mode button keep working in the
+//! mouse's own firmware, even if the service stops. Left click is never
+//! diverted: the settings file can't even name it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use heymouse_actions::{
+    Action, Gesture, GestureSettings, GestureTracker, MouseButton, SwipeDirection,
+};
+use heymouse_config::{Binding, ButtonSlot, Config, GestureSlot};
+use hidpp::features::reprog_controls::ButtonEdge;
+
+/// Control ids from the reprogrammable controls feature (0x1B04).
+pub const RIGHT: u16 = 0x0051;
+pub const MIDDLE: u16 = 0x0052;
+pub const BACK: u16 = 0x0053;
+pub const FORWARD: u16 = 0x0056;
+pub const GESTURE: u16 = 0x00C3;
+pub const MODE_SHIFT: u16 = 0x00C4;
+/// The MX Master 4's haptic panel. Not confirmed yet: it is only used if
+/// the mouse lists a divertable control with this id.
+pub const HAPTIC_PANEL: u16 = 0x01A0;
+
+/// The controls HeyMouse may divert. Left click isn't one of them.
+pub const MANAGED: [u16; 7] = [
+    RIGHT,
+    MIDDLE,
+    BACK,
+    FORWARD,
+    GESTURE,
+    MODE_SHIFT,
+    HAPTIC_PANEL,
+];
+
+/// Pointer speeds the DPI cycle steps through, the same as the app's
+/// presets. The mouse rounds each to a speed it supports.
+pub const DPI_STEPS: [u16; 5] = [800, 1200, 1600, 3200, 4000];
+
+/// The control behind a button slot. The thumb wheel is a wheel, not a
+/// control, so it has none.
+pub fn slot_cid(slot: ButtonSlot) -> Option<u16> {
+    Some(match slot {
+        ButtonSlot::Right => RIGHT,
+        ButtonSlot::Middle => MIDDLE,
+        ButtonSlot::Back => BACK,
+        ButtonSlot::Forward => FORWARD,
+        ButtonSlot::Gesture => GESTURE,
+        ButtonSlot::ModeShift => MODE_SHIFT,
+        ButtonSlot::HapticPanel => HAPTIC_PANEL,
+        ButtonSlot::ThumbWheel => return None,
+    })
+}
+
+const SLOTS: [ButtonSlot; 7] = [
+    ButtonSlot::Right,
+    ButtonSlot::Middle,
+    ButtonSlot::ModeShift,
+    ButtonSlot::Forward,
+    ButtonSlot::Back,
+    ButtonSlot::HapticPanel,
+    ButtonSlot::Gesture,
+];
+
+/// True when `binding` is what the button already does without HeyMouse,
+/// so there's no need to divert it.
+fn is_native(slot: ButtonSlot, binding: &Binding) -> bool {
+    let click = |b| *binding == Binding::Action(Action::Click(b));
+    match slot {
+        ButtonSlot::Right => click(MouseButton::Right),
+        ButtonSlot::Middle => click(MouseButton::Middle),
+        ButtonSlot::Back => click(MouseButton::Back),
+        ButtonSlot::Forward => click(MouseButton::Forward),
+        ButtonSlot::ModeShift => *binding == Binding::ScrollMode,
+        // These do nothing useful on their own.
+        ButtonSlot::Gesture | ButtonSlot::HapticPanel => {
+            *binding == Binding::Action(Action::Nothing)
+        }
+        ButtonSlot::ThumbWheel => true,
+    }
+}
+
+/// The buttons to divert for profile `id`, with what each does.
+pub fn wanted(config: &Config, id: &str) -> BTreeMap<u16, Binding> {
+    SLOTS
+        .iter()
+        .filter_map(|&slot| {
+            let binding = config.button(id, slot)?;
+            if is_native(slot, binding) {
+                return None;
+            }
+            // Wheel bindings mean nothing on a button. The action ring
+            // (#15) and switching profile by button aren't built yet, so a
+            // button bound to them keeps its normal job for now instead of
+            // doing nothing.
+            if matches!(
+                binding,
+                Binding::HorizontalScroll
+                    | Binding::Zoom
+                    | Binding::Action(Action::OpenRing | Action::SwitchProfile(_))
+            ) {
+                return None;
+            }
+            Some((slot_cid(slot)?, binding.clone()))
+        })
+        .collect()
+}
+
+/// Whether a button bound to `binding` needs the mouse's movement while
+/// it is held.
+pub fn needs_movement(binding: &Binding) -> bool {
+    *binding == Binding::Gestures
+}
+
+/// The next pointer speed in the cycle after `current`.
+pub fn next_dpi(current: u16) -> u16 {
+    DPI_STEPS
+        .iter()
+        .copied()
+        .find(|&d| d > current)
+        .unwrap_or(DPI_STEPS[0])
+}
+
+/// Something for the service to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Output {
+    /// Hold this action down while the button is held.
+    Press(u16, Action),
+    /// Lift what button `u16` holds.
+    Release(u16),
+    /// Do this action once.
+    Tap(Action),
+    /// Switch the main wheel between ratchet and free spin.
+    ToggleScrollMode,
+    /// Step to the next pointer speed.
+    CycleDpi,
+}
+
+fn gesture_slot(g: Gesture) -> GestureSlot {
+    match g {
+        Gesture::Tap => GestureSlot::Press,
+        Gesture::Swipe(SwipeDirection::Up) => GestureSlot::Up,
+        Gesture::Swipe(SwipeDirection::Down) => GestureSlot::Down,
+        Gesture::Swipe(SwipeDirection::Left) => GestureSlot::Left,
+        Gesture::Swipe(SwipeDirection::Right) => GestureSlot::Right,
+    }
+}
+
+/// The buttons of one mouse.
+pub struct Buttons {
+    bindings: BTreeMap<u16, Binding>,
+    gestures: BTreeMap<GestureSlot, Binding>,
+    tracker: GestureTracker,
+    /// The button doing gestures right now, if any.
+    gesture_button: Option<u16>,
+    /// Buttons whose action is held down.
+    holding: BTreeSet<u16>,
+}
+
+impl Buttons {
+    pub fn new(config: &Config, profile: &str) -> Self {
+        let mut b = Buttons {
+            bindings: BTreeMap::new(),
+            gestures: BTreeMap::new(),
+            tracker: GestureTracker::new(GestureSettings::default()),
+            gesture_button: None,
+            holding: BTreeSet::new(),
+        };
+        b.load(config, profile);
+        b
+    }
+
+    fn load(&mut self, config: &Config, profile: &str) {
+        self.bindings = wanted(config, profile);
+        self.gestures = [
+            GestureSlot::Press,
+            GestureSlot::Up,
+            GestureSlot::Down,
+            GestureSlot::Left,
+            GestureSlot::Right,
+        ]
+        .into_iter()
+        .filter_map(|s| Some((s, config.gesture(profile, s)?.clone())))
+        .collect();
+    }
+
+    /// What each button the profile changes does.
+    pub fn bindings(&self) -> &BTreeMap<u16, Binding> {
+        &self.bindings
+    }
+
+    /// Switches to another profile. Anything held is let go first, so no
+    /// key stays down after the switch.
+    pub fn set_profile(&mut self, config: &Config, profile: &str) -> Vec<Output> {
+        let out = self.release_all();
+        self.load(config, profile);
+        out
+    }
+
+    /// Lets go of everything, for when the mouse sleeps or disconnects.
+    pub fn release_all(&mut self) -> Vec<Output> {
+        self.tracker.cancel();
+        self.gesture_button = None;
+        std::mem::take(&mut self.holding)
+            .into_iter()
+            .map(Output::Release)
+            .collect()
+    }
+
+    /// A one-shot binding, from a gesture.
+    fn fire(&self, binding: Option<&Binding>) -> Vec<Output> {
+        match binding {
+            Some(Binding::Action(a)) => vec![Output::Tap(a.clone())],
+            Some(Binding::ScrollMode) => vec![Output::ToggleScrollMode],
+            Some(Binding::DpiCycle) => vec![Output::CycleDpi],
+            _ => Vec::new(),
+        }
+    }
+
+    fn finish_gesture(&self, g: Gesture) -> Vec<Output> {
+        self.fire(self.gestures.get(&gesture_slot(g)))
+    }
+
+    pub fn edge(&mut self, edge: ButtonEdge) -> Vec<Output> {
+        match edge {
+            ButtonEdge::Pressed(cid) => match self.bindings.get(&cid) {
+                Some(Binding::Action(a)) => {
+                    self.holding.insert(cid);
+                    vec![Output::Press(cid, a.clone())]
+                }
+                Some(Binding::Gestures) if self.gesture_button.is_none() => {
+                    self.gesture_button = Some(cid);
+                    self.tracker.press();
+                    Vec::new()
+                }
+                Some(Binding::ScrollMode) => vec![Output::ToggleScrollMode],
+                Some(Binding::DpiCycle) => vec![Output::CycleDpi],
+                _ => Vec::new(),
+            },
+            ButtonEdge::Released(cid) => {
+                if self.gesture_button == Some(cid) {
+                    self.gesture_button = None;
+                    return match self.tracker.release() {
+                        Some(g) => self.finish_gesture(g),
+                        None => Vec::new(),
+                    };
+                }
+                if self.holding.remove(&cid) {
+                    vec![Output::Release(cid)]
+                } else {
+                    Vec::new()
+                }
+            }
+        }
+    }
+
+    /// Movement while a button that needs it is held.
+    pub fn motion(&mut self, dx: i16, dy: i16) -> Vec<Output> {
+        match self.tracker.motion(dx, dy) {
+            Some(g) => self.finish_gesture(g),
+            None => Vec::new(),
+        }
+    }
+}
+
+/// Which controls to change so the diverted set matches `want`. Both maps
+/// go from control id to whether movement is reported. Returns the
+/// controls to give back, then the ones to divert (with their movement
+/// flag). A control whose movement flag changes is diverted again with the
+/// new flag rather than given back first.
+pub fn divert_changes(
+    have: &BTreeMap<u16, bool>,
+    want: &BTreeMap<u16, bool>,
+) -> (Vec<u16>, Vec<(u16, bool)>) {
+    let undivert = have
+        .keys()
+        .filter(|c| !want.contains_key(c))
+        .copied()
+        .collect();
+    let divert = want
+        .iter()
+        .filter(|(c, raw)| have.get(c) != Some(raw))
+        .map(|(c, raw)| (*c, *raw))
+        .collect();
+    (undivert, divert)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use heymouse_config::ALL_APPS;
+    use ButtonEdge::{Pressed, Released};
+
+    fn config(extra: &str) -> Config {
+        let mut c = Config::from_toml(extra).unwrap();
+        c.check_profiles().unwrap();
+        c
+    }
+
+    #[test]
+    fn defaults_divert_only_the_gesture_button() {
+        let c = config("");
+        let w = wanted(&c, ALL_APPS);
+        // The haptic panel opens the ring, which isn't built yet (#15).
+        assert_eq!(w.keys().copied().collect::<Vec<_>>(), [GESTURE]);
+        assert_eq!(w[&GESTURE], Binding::Gestures);
+        assert!(needs_movement(&w[&GESTURE]));
+    }
+
+    #[test]
+    fn the_haptic_panel_can_be_remapped() {
+        let c = config(
+            "[profiles.all]\nname = \"All apps\"\nkind = \"all\"\nbuttons = { haptic-panel = \"media:play-pause\" }\n",
+        );
+        let w = wanted(&c, ALL_APPS);
+        assert_eq!(
+            w[&HAPTIC_PANEL],
+            Binding::Action("media:play-pause".parse().unwrap())
+        );
+        assert!(!needs_movement(&w[&HAPTIC_PANEL]));
+    }
+
+    #[test]
+    fn a_remapped_button_is_diverted_in_its_profile_only() {
+        let c = config(
+            r#"
+[profiles.code]
+name = "VS Code"
+kind = "app"
+match = "code"
+buttons = { back = "key:Ctrl+Z", thumb-wheel = "zoom", mode-shift = "dpi-cycle" }
+"#,
+        );
+        let w = wanted(&c, "code");
+        assert_eq!(w[&BACK], Binding::Action("key:Ctrl+Z".parse().unwrap()));
+        assert_eq!(w[&MODE_SHIFT], Binding::DpiCycle);
+        assert!(!w.contains_key(&FORWARD));
+        assert!(!wanted(&c, ALL_APPS).contains_key(&BACK));
+    }
+
+    #[test]
+    fn held_action_goes_down_and_up_with_the_button() {
+        let c = config("[profiles.all]\nname = \"All apps\"\nkind = \"all\"\nbuttons = { forward = \"key:Shift\" }\n");
+        let mut b = Buttons::new(&c, ALL_APPS);
+        let shift: Action = "key:Shift".parse().unwrap();
+        assert_eq!(b.edge(Pressed(FORWARD)), [Output::Press(FORWARD, shift)]);
+        assert_eq!(b.edge(Released(FORWARD)), [Output::Release(FORWARD)]);
+        assert_eq!(b.edge(Released(FORWARD)), []);
+    }
+
+    #[test]
+    fn gestures_from_the_profile() {
+        let c = config("");
+        let mut b = Buttons::new(&c, ALL_APPS);
+        // Tap: press and release without moving.
+        assert_eq!(b.edge(Pressed(GESTURE)), []);
+        assert_eq!(
+            b.edge(Released(GESTURE)),
+            [Output::Tap("key:Super".parse().unwrap())]
+        );
+        // Swipe up fires while held, once; release adds nothing.
+        b.edge(Pressed(GESTURE));
+        let mut fired = Vec::new();
+        for _ in 0..40 {
+            fired.extend(b.motion(0, -20));
+        }
+        assert_eq!(fired, [Output::Tap("key:Super+A".parse().unwrap())]);
+        assert_eq!(b.edge(Released(GESTURE)), []);
+        // Movement with nothing held is ignored.
+        assert_eq!(b.motion(0, -500), []);
+    }
+
+    #[test]
+    fn wheel_and_speed_bindings() {
+        let c = config(
+            "[profiles.all]\nname = \"All apps\"\nkind = \"all\"\nbuttons = { back = \"scroll-mode\", forward = \"dpi-cycle\", gesture = \"gestures\" }\ngestures = { left = \"dpi-cycle\" }\n",
+        );
+        let mut b = Buttons::new(&c, ALL_APPS);
+        assert_eq!(b.edge(Pressed(BACK)), [Output::ToggleScrollMode]);
+        assert_eq!(b.edge(Released(BACK)), []);
+        assert_eq!(b.edge(Pressed(FORWARD)), [Output::CycleDpi]);
+        b.edge(Pressed(GESTURE));
+        let fired: Vec<_> = (0..40).flat_map(|_| b.motion(-20, 0)).collect();
+        assert_eq!(fired, [Output::CycleDpi]);
+    }
+
+    #[test]
+    fn switching_profile_lets_go_of_held_keys() {
+        let c = config(
+            r#"
+[profiles.all]
+name = "All apps"
+kind = "all"
+buttons = { back = "key:Ctrl" }
+
+[profiles.ff]
+name = "Firefox"
+kind = "app"
+match = "firefox"
+buttons = { back = "key:Alt+Left" }
+"#,
+        );
+        let mut b = Buttons::new(&c, ALL_APPS);
+        b.edge(Pressed(BACK));
+        b.edge(Pressed(GESTURE));
+        assert_eq!(b.set_profile(&c, "ff"), [Output::Release(BACK)]);
+        // The old hold is forgotten: its release does nothing, and the
+        // gesture that was in progress is dropped.
+        assert_eq!(b.edge(Released(BACK)), []);
+        assert_eq!(b.edge(Released(GESTURE)), []);
+        assert_eq!(
+            b.edge(Pressed(BACK)),
+            [Output::Press(BACK, "key:Alt+Left".parse().unwrap())]
+        );
+    }
+
+    #[test]
+    fn dpi_cycle_wraps() {
+        assert_eq!(next_dpi(400), 800);
+        assert_eq!(next_dpi(1600), 3200);
+        assert_eq!(next_dpi(1700), 3200);
+        assert_eq!(next_dpi(4000), 800);
+        assert_eq!(next_dpi(8000), 800);
+    }
+
+    #[test]
+    fn divert_changes_only_touch_what_differs() {
+        let have = BTreeMap::from([(GESTURE, true), (BACK, false), (FORWARD, false)]);
+        let want = BTreeMap::from([(GESTURE, true), (BACK, true), (HAPTIC_PANEL, false)]);
+        let (undivert, divert) = divert_changes(&have, &want);
+        assert_eq!(undivert, [FORWARD]);
+        assert_eq!(divert, [(BACK, true), (HAPTIC_PANEL, false)]);
+        assert_eq!(divert_changes(&want, &want), (vec![], vec![]));
+    }
+}

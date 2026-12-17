@@ -430,6 +430,7 @@ name = "heymoused"
 version = "0.1.0"
 dependencies = [
  "ctrlc",
+ "heymouse-actions",
  "heymouse-config",
  "hidpp",
  "serde",
