@@ -93,7 +93,7 @@ Progress is tracked in [issues](https://github.com/SaurabhSonde/heymouse/issues)
 
 ## License
 
-Copyright (C) 2026 Saurabh Rajendra Sonde.
+Copyright (C) 2026 Saurabh Sonde.
 
 HeyMouse is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but without any warranty; see the [LICENSE](LICENSE) file for details.
 
