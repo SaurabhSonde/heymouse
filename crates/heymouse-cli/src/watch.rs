@@ -1,5 +1,7 @@
 //! `heymouse-cli watch`: divert the extra buttons of the first mouse found
 //! and print what they do, so you can see remapping work on a real mouse.
+//! With `--map`, mapped buttons also carry out their action through the
+//! virtual keyboard and mouse.
 //!
 //! Left, right and middle click are left alone so the mouse stays usable.
 //! Every diverted button is given back on Ctrl+C, after the time limit, or
@@ -12,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use heymouse_actions::{spawn_command, Action, Effect, Runner, UinputSink};
 use hidpp::discovery;
 use hidpp::feature_ids::REPROG_CONTROLS_V4;
 use hidpp::features::reprog_controls::{
@@ -21,9 +24,65 @@ use hidpp::hidraw::Hidraw;
 use hidpp::probe::probe_slot;
 use hidpp::{Device, Report, Transport};
 
+use crate::Maps;
+
 const CLICKS: [u16; 3] = [0x0050, 0x0051, 0x0052];
 
-pub fn run(seconds: u64) -> ExitCode {
+/// Opens the virtual keyboard and mouse, explaining the usual failure.
+fn open_sink() -> Option<UinputSink> {
+    match UinputSink::new() {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("could not open /dev/uinput: {e}");
+            if e.kind() == std::io::ErrorKind::PermissionDenied {
+                eprintln!("run with sudo for now; the packages will add a udev rule for this");
+            }
+            None
+        }
+    }
+}
+
+/// `heymouse-cli try ACTION`: does one action, with no mouse involved.
+pub fn try_action(action: &Action) -> ExitCode {
+    let Some(sink) = open_sink() else {
+        return ExitCode::FAILURE;
+    };
+    let mut runner = Runner::new(sink);
+    // The desktop needs a moment to notice a new input device before it
+    // listens to it.
+    println!("Doing {action} in 1 second...");
+    std::thread::sleep(Duration::from_secs(1));
+    let result = runner.tap(action);
+    let code = match result {
+        Ok(effect) => {
+            handle_effect(effect);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("could not send it: {e}");
+            ExitCode::FAILURE
+        }
+    };
+    // Give the desktop time to read the events before the device goes away.
+    std::thread::sleep(Duration::from_millis(300));
+    code
+}
+
+fn handle_effect(effect: Option<Effect>) {
+    match effect {
+        None => {}
+        Some(Effect::Run(cmd)) => match spawn_command(&cmd) {
+            Ok(()) => println!("  ran: {cmd}"),
+            Err(e) => eprintln!("  could not run \"{cmd}\": {e}"),
+        },
+        Some(Effect::SwitchProfile(p)) => {
+            println!("  would switch to profile \"{p}\" (profiles come later)")
+        }
+        Some(Effect::OpenRing) => println!("  would open the action ring (the ring comes later)"),
+    }
+}
+
+pub fn run(seconds: u64, maps: Maps) -> ExitCode {
     let stop = Arc::new(AtomicBool::new(false));
     {
         let stop = stop.clone();
@@ -61,7 +120,15 @@ pub fn run(seconds: u64) -> ExitCode {
                 node.dev_path.display()
             );
             let mut dev = Device::new(&mut hidraw, index).with_long_only(node.long_only());
-            return watch(&mut dev, Duration::from_secs(seconds), &stop);
+            let runner = if maps.is_empty() {
+                None
+            } else {
+                match open_sink() {
+                    Some(sink) => Some(Runner::new(sink)),
+                    None => return ExitCode::FAILURE,
+                }
+            };
+            return watch(&mut dev, Duration::from_secs(seconds), &stop, &maps, runner);
         }
     }
     println!("No mouse found. Run `heymouse-cli list` to check.");
@@ -75,7 +142,13 @@ fn label(cid: u16) -> String {
     }
 }
 
-fn watch<T: Transport>(dev: &mut Device<T>, limit: Duration, stop: &AtomicBool) -> ExitCode {
+fn watch<T: Transport>(
+    dev: &mut Device<T>,
+    limit: Duration,
+    stop: &AtomicBool,
+    maps: &Maps,
+    mut runner: Option<Runner<UinputSink>>,
+) -> ExitCode {
     let feature_index = match dev.feature(REPROG_CONTROLS_V4) {
         Ok(Some(info)) => info.index,
         Ok(None) => {
@@ -90,13 +163,22 @@ fn watch<T: Transport>(dev: &mut Device<T>, limit: Duration, stop: &AtomicBool) 
     let controls: Vec<ControlInfo> = match dev.controls() {
         Ok(c) => c
             .into_iter()
-            .filter(|c| c.flags.divertable() && !CLICKS.contains(&c.cid))
+            .filter(|c| {
+                c.flags.divertable()
+                    && (!CLICKS.contains(&c.cid) || maps.iter().any(|(m, _)| *m == c.cid))
+            })
             .collect(),
         Err(e) => {
             eprintln!("could not list controls: {e}");
             return ExitCode::FAILURE;
         }
     };
+
+    for (cid, _) in maps {
+        if !controls.iter().any(|c| c.cid == *cid) {
+            println!("  this mouse has no remappable {}", label(*cid));
+        }
+    }
 
     let mut diverted = Vec::new();
     for c in &controls {
@@ -144,9 +226,24 @@ fn watch<T: Transport>(dev: &mut Device<T>, limit: Duration, stop: &AtomicBool) 
                         match edge {
                             ButtonEdge::Pressed(c) => {
                                 moved = (0, 0);
-                                println!("pressed  {}", label(c));
+                                let action = maps.iter().find(|(m, _)| *m == c).map(|(_, a)| a);
+                                match (action, runner.as_mut()) {
+                                    (Some(a), Some(r)) => {
+                                        println!("pressed  {}  -> {a}", label(c));
+                                        match r.press(c, a) {
+                                            Ok(effect) => handle_effect(effect),
+                                            Err(e) => eprintln!("  could not send it: {e}"),
+                                        }
+                                    }
+                                    _ => println!("pressed  {}", label(c)),
+                                }
                             }
                             ButtonEdge::Released(c) => {
+                                if let Some(r) = runner.as_mut() {
+                                    if let Err(e) = r.release(c) {
+                                        eprintln!("  could not release it: {e}");
+                                    }
+                                }
                                 println!(
                                     "released {}   (moved dx {}, dy {} while held)",
                                     label(c),
@@ -166,6 +263,11 @@ fn watch<T: Transport>(dev: &mut Device<T>, limit: Duration, stop: &AtomicBool) 
         }
     }
 
+    if let Some(r) = runner.as_mut() {
+        if let Err(e) = r.release_all() {
+            eprintln!("could not release held keys: {e}");
+        }
+    }
     println!("Giving the buttons back...");
     for c in &diverted {
         if let Err(e) = dev.set_divert(c, false, false) {

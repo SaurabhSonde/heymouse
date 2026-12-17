@@ -1,0 +1,15 @@
+[package]
+name = "heymouse-actions"
+description = "What a HeyMouse button does: shortcuts, clicks, scrolling, media keys and commands, sent through a virtual input device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13.2"

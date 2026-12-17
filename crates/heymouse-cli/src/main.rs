@@ -6,6 +6,9 @@
 //!   for confirming feature IDs and reporting new mice. Read only.
 //! - `heymouse-cli watch`: divert the extra buttons for a while and print
 //!   presses and gesture movement. Gives the buttons back when it stops.
+//!   With `--map back=key:Ctrl+Z` it also carries out actions.
+//! - `heymouse-cli try <action>`: perform one action through the virtual
+//!   keyboard and mouse, without a mouse attached.
 
 use std::process::ExitCode;
 
@@ -15,8 +18,17 @@ fn usage() {
     eprintln!("commands:");
     eprintln!("  list       show every Logitech mouse HeyMouse can see (read only)");
     eprintln!("  dump       print every feature and button of each mouse (read only)");
-    eprintln!("  watch [s]  divert the extra buttons for s seconds (default 30) and print presses");
+    eprintln!("  watch [s] [--map BUTTON=ACTION]...");
+    eprintln!(
+        "             divert the extra buttons for s seconds (default 30) and print presses;"
+    );
+    eprintln!("             with --map, also do ACTION when BUTTON is pressed");
+    eprintln!("  try ACTION do one action through the virtual keyboard and mouse");
     eprintln!("  --version  print the version");
+    eprintln!();
+    eprintln!("buttons: back, forward, gesture, middle, smartshift, or a control id like 0x53");
+    eprintln!("actions: key:Ctrl+Shift+T  click:back  scroll:down  scroll:up:3  media:play-pause");
+    eprintln!("         run:COMMAND  profile:NAME  ring  none");
 }
 
 fn main() -> ExitCode {
@@ -28,12 +40,23 @@ fn main() -> ExitCode {
         }
         "list" => list::run(),
         "dump" => list::dump(),
-        "watch" => {
-            let seconds = std::env::args()
-                .nth(2)
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(30);
-            watch_cmd(seconds)
+        "watch" => match parse_watch_args(std::env::args().skip(2)) {
+            Ok((seconds, maps)) => watch_cmd(seconds, maps),
+            Err(e) => {
+                eprintln!("{e}");
+                usage();
+                ExitCode::from(2)
+            }
+        },
+        "try" => {
+            let text: Vec<String> = std::env::args().skip(2).collect();
+            match text.join(" ").parse::<Action>() {
+                Ok(action) => try_cmd(&action),
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::from(2)
+                }
+            }
         }
         _ => {
             usage();
@@ -42,18 +65,119 @@ fn main() -> ExitCode {
     }
 }
 
+/// A button named on the command line, by name or control id.
+fn parse_button(name: &str) -> Result<u16, String> {
+    let n = name.trim().to_ascii_lowercase();
+    let cid = match n.as_str() {
+        "back" => 0x0053,
+        "forward" => 0x0056,
+        "gesture" => 0x00C3,
+        "middle" => 0x0052,
+        "smartshift" => 0x00C4,
+        _ => {
+            let hex = n.strip_prefix("0x").ok_or_else(|| {
+                format!("\"{name}\" isn't a button; use back, forward, gesture, middle, smartshift or an id like 0x53")
+            })?;
+            u16::from_str_radix(hex, 16).map_err(|_| format!("\"{name}\" isn't a control id"))?
+        }
+    };
+    if cid == 0x0050 || cid == 0x0051 {
+        return Err(
+            "left and right click can't be remapped from here, so the mouse stays usable".into(),
+        );
+    }
+    Ok(cid)
+}
+
+type Maps = Vec<(u16, Action)>;
+
+fn parse_watch_args(args: impl Iterator<Item = String>) -> Result<(u64, Maps), String> {
+    let mut seconds = 30;
+    let mut maps = Vec::new();
+    let mut args = args.peekable();
+    while let Some(arg) = args.next() {
+        let spec = if arg == "--map" {
+            args.next().ok_or("--map needs BUTTON=ACTION after it")?
+        } else if let Some(rest) = arg.strip_prefix("--map=") {
+            rest.to_string()
+        } else if let Ok(n) = arg.parse::<u64>() {
+            seconds = n;
+            continue;
+        } else {
+            return Err(format!("unexpected argument \"{arg}\""));
+        };
+        let (button, action) = spec
+            .split_once('=')
+            .ok_or_else(|| format!("\"{spec}\" should look like back=key:Ctrl+Z"))?;
+        let cid = parse_button(button)?;
+        let action: Action = action.parse().map_err(|e| format!("{button}: {e}"))?;
+        maps.retain(|(c, _)| *c != cid);
+        maps.push((cid, action));
+    }
+    Ok((seconds, maps))
+}
+
+use heymouse_actions::Action;
+
 #[cfg(target_os = "linux")]
 mod watch;
 
 #[cfg(target_os = "linux")]
-fn watch_cmd(seconds: u64) -> ExitCode {
-    watch::run(seconds)
+fn watch_cmd(seconds: u64, maps: Maps) -> ExitCode {
+    watch::run(seconds, maps)
+}
+
+#[cfg(target_os = "linux")]
+fn try_cmd(action: &Action) -> ExitCode {
+    watch::try_action(action)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn watch_cmd(_seconds: u64) -> ExitCode {
+fn watch_cmd(_seconds: u64, _maps: Maps) -> ExitCode {
     eprintln!("heymouse-cli watch only works on Linux");
     ExitCode::FAILURE
+}
+
+#[cfg(not(target_os = "linux"))]
+fn try_cmd(_action: &Action) -> ExitCode {
+    eprintln!("heymouse-cli try only works on Linux");
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(s: &str) -> Result<(u64, Maps), String> {
+        parse_watch_args(s.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn watch_args() {
+        assert_eq!(args("").unwrap(), (30, vec![]));
+        assert_eq!(args("10").unwrap(), (10, vec![]));
+        let (s, m) = args("--map back=key:Ctrl+Z 20 --map=gesture=media:mute").unwrap();
+        assert_eq!(s, 20);
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].0, 0x53);
+        assert_eq!(m[0].1.to_string(), "key:Ctrl+Z");
+        assert_eq!(m[1].0, 0xC3);
+        // A later map for the same button replaces the earlier one.
+        let (_, m) = args("--map back=none --map 0x53=ring").unwrap();
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].1, Action::OpenRing);
+    }
+
+    #[test]
+    fn watch_args_errors() {
+        assert!(args("--map").is_err());
+        assert!(args("--map back").is_err());
+        assert!(args("--map thumb=none").is_err());
+        assert!(args("--map back=jump").is_err());
+        assert!(args("--map 0x50=none").is_err());
+        assert!(args("--map left=none").is_err());
+        assert!(args("--verbose").is_err());
+    }
 }
 
 #[cfg(target_os = "linux")]
