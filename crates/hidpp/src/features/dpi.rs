@@ -39,7 +39,7 @@ impl DpiRange {
             return dpi == self.min;
         }
         // The top of a range is allowed even when it isn't on the step grid.
-        (dpi - self.min) % self.step == 0 || dpi == self.max
+        (dpi - self.min).is_multiple_of(self.step) || dpi == self.max
     }
 }
 

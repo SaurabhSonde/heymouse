@@ -1,0 +1,6 @@
+# Lets the settings app start heymoused on demand by calling it on the
+# session bus. Installed to /usr/share/dbus-1/services/ by the packages.
+[D-BUS Service]
+Name=app.heymouse.Daemon1
+Exec=/usr/bin/heymoused
+SystemdService=heymoused.service
