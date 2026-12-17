@@ -33,6 +33,8 @@ type S = {
   shotW?: number;
   shotFade?: string;
   frameSrc?: string;
+  /** The preview loads only once its section is near the screen. */
+  frameOn?: boolean;
   open?: boolean;
   hover?: number;
   ticks?: number;
@@ -83,6 +85,7 @@ export class Page extends Component<object, S> {
   private _t?: ReturnType<typeof setTimeout>;
   private _timers: ReturnType<typeof setTimeout>[] = [];
   private _io?: IntersectionObserver;
+  private _frameIO?: IntersectionObserver;
   private _shotRO?: ResizeObserver;
   private _mq?: MediaQueryList;
   private _onScheme?: (ev: MediaQueryListEvent) => void;
@@ -190,6 +193,22 @@ export class Page extends Component<object, S> {
     } catch {
       /* fixed size */
     }
+    // The live preview is a whole app (about 180 kB of script), so it loads
+    // when its section comes within a screen or so, not with the page.
+    const near = () => this.setState({ frameOn: true });
+    const sec = document.getElementById("preview");
+    if (sec && "IntersectionObserver" in window) {
+      this._frameIO = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((en) => en.isIntersecting)) {
+            this._frameIO?.disconnect();
+            near();
+          }
+        },
+        { rootMargin: "100% 0px" },
+      );
+      this._frameIO.observe(sec);
+    } else near();
     // the preview says which screen it shows, when you move around inside it
     this._onMessage = (ev: MessageEvent) => {
       const f = this.frame.current;
@@ -226,6 +245,7 @@ export class Page extends Component<object, S> {
     this._timers.forEach(clearTimeout);
     clearTimeout(this._t);
     this._io?.disconnect();
+    this._frameIO?.disconnect();
     if (this._top) window.removeEventListener("scroll", this._top);
     this._shotRO?.disconnect();
     if (this._shotMeasure) window.removeEventListener("resize", this._shotMeasure);
@@ -753,7 +773,7 @@ export class Page extends Component<object, S> {
       shotNote: SHOT_NOTES[shotScr][1],
       stageCls: "shot-stage" + (narrow ? " is-narrow" : ""),
       swipeCls: narrow ? "m-0 text-[12.5px] text-faint" : "hidden",
-      frameSrc: st.frameSrc,
+      frameSrc: st.frameOn ? st.frameSrc : undefined,
       rootCls,
       motionOpts,
       toggleTheme: () => this.setTheme(dark ? "light" : "dark", true),
@@ -876,8 +896,8 @@ export class Page extends Component<object, S> {
             <span className="rounded-full bg-canvas px-2 py-0.5 font-mono text-[11px] text-ink">New</span>
             Haptic feedback, on Linux
           </p>
-          <h1 id="hero-title" className="g-fade m-0 mt-7 max-w-[820px] text-[clamp(40px,6.4vw,80px)] font-[560] leading-[1] tracking-[-0.047em]" style={{ animationDelay: '.12s' }}>The mouse app Linux&nbsp;never&nbsp;had.</h1>
-          <p className="g-fade m-0 mt-6 max-w-[520px] text-[16px] leading-[1.6] text-sub sm:text-[17.5px]" style={{ animationDelay: '.2s' }}>Set every button the way you like. Feel each click through the thumb pad. Give every app its own setup, switched for you.</p>
+          <h1 id="hero-title" className="g-rise m-0 mt-7 max-w-[820px] text-[clamp(40px,6.4vw,80px)] font-[560] leading-[1] tracking-[-0.047em]" style={{ animationDelay: '.12s' }}>The mouse app Linux&nbsp;never&nbsp;had.</h1>
+          <p className="g-rise m-0 mt-6 max-w-[520px] text-[16px] leading-[1.6] text-sub sm:text-[17.5px]" style={{ animationDelay: '.2s' }}>Set every button the way you like. Feel each click through the thumb pad. Give every app its own setup, switched for you.</p>
           <div className="g-fade mt-9 flex flex-wrap items-center justify-center gap-2.5" style={{ animationDelay: '.28s' }}>
             <a href="#get" className="btn-ink group inline-flex h-11 items-center gap-2 rounded-[11px] bg-ink px-5 text-[14.5px] font-medium text-white no-underline transition-[scale,background-color] duration-200 hover:bg-ink/85 active:scale-[.97]">
               Install for Linux
@@ -1019,11 +1039,11 @@ export class Page extends Component<object, S> {
         <div className="g-reveal mt-10 grid sm:mt-12 grid-cols-1 gap-3 md:grid-cols-12">
           <div className="relative overflow-hidden rounded-[22px] bg-canvas hair md:col-span-8">
             <span className="fine-grid pointer-events-none absolute inset-0" aria-hidden="true"></span>
-            <button type="button" className="relative block h-[460px] w-full touch-none sm:h-[520px] select-none text-left outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-ink)/.55)]" onPointerDown={v.down} onPointerMove={v.move} onPointerUp={v.up} onPointerCancel={v.cancel} onKeyDown={v.key} aria-label="Action ring demo. Press and hold, move toward an action, then let go. With a keyboard, press Enter, use the arrow keys, then Enter again.">
-              <span className="pointer-events-none absolute left-5 top-4 flex items-center gap-2 text-[12.5px] text-sub"><span className={v.stateDot}></span>{v.ringState}</span>
-              <span className="pointer-events-none absolute right-5 top-4 hidden items-center gap-1.5 text-[12px] text-faint sm:flex"><kbd className="rounded-[5px] bg-white px-1.5 py-[1px] font-mono text-[10.5px] text-sub shadow-[0_0_0_1px_rgb(var(--c-ink)/.1),0_1px_0_rgba(11,11,12,.12)]">Enter</kbd><span>to try with keys</span></span>
+            <button type="button" className="relative block h-[460px] w-full touch-none sm:h-[520px] select-none text-left outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-ink)/.55)]" onPointerDown={v.down} onPointerMove={v.move} onPointerUp={v.up} onPointerCancel={v.cancel} onKeyDown={v.key} aria-label="Press and hold, like the thumb pad: action ring demo. Move toward an action, then let go. With a keyboard, press Enter, use the arrow keys, then Enter again.">
+              <span className="pointer-events-none absolute left-5 top-4 flex items-center gap-2 text-[12.5px] text-sub" aria-hidden="true"><span className={v.stateDot}></span>{v.ringState}</span>
+              <span className="pointer-events-none absolute right-5 top-4 hidden items-center gap-1.5 text-[12px] text-faint sm:flex" aria-hidden="true"><kbd className="rounded-[5px] bg-white px-1.5 py-[1px] font-mono text-[10.5px] text-sub shadow-[0_0_0_1px_rgb(var(--c-ink)/.1),0_1px_0_rgba(11,11,12,.12)]">Enter</kbd><span>to try with keys</span></span>
 
-              <span className={v.hintCls}>
+              <span className={v.hintCls} aria-hidden="true">
                 <span className="relative grid h-16 w-16 place-items-center">
                   <span className="g-press absolute inset-0 rounded-full bg-ink/10"></span>
                   <span className="g-press absolute inset-0 rounded-full bg-ink/10" style={{ animationDelay: '1s' }}></span>
@@ -1182,7 +1202,7 @@ export class Page extends Component<object, S> {
             </div>
             <div className="flex flex-col rounded-[22px] bg-white p-5 hair sm:p-6">
               <div className="flex items-center justify-between">
-                <p className="m-0 flex items-center gap-2 text-[15px] font-medium tracking-[-0.01em]">Sync across computers<span className="rounded-full bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-accent">Coming soon</span></p>
+                <p className="m-0 flex items-center gap-2 text-[15px] font-medium tracking-[-0.01em]">Sync across computers<span className="rounded-full bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-accent-ink">Coming soon</span></p>
                 <span className="relative grid h-7 w-7 place-items-center rounded-[8px] bg-ink text-white">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"></path></svg>
                   <span className={v.cloudPulse} aria-hidden="true"></span>

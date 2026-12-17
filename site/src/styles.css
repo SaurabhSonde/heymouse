@@ -120,6 +120,10 @@
 /* entrance */
 @keyframes g-fade { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 .g-fade { animation: g-fade 1s cubic-bezier(.16,1,.3,1) both; }
+/* The headline and intro are the page's largest paint, so they show at once
+   and only rise into place: a fade from 0 would hold back the first paint. */
+@keyframes g-rise { from { transform: translateY(8px); } to { transform: none; } }
+.g-rise { animation: g-rise .9s cubic-bezier(.16,1,.3,1) both; }
 @keyframes g-in { from { opacity: 0; } to { opacity: 1; } }
 .g-in { animation: g-in 1.2s ease both; }
 @keyframes g-mouse { from { opacity: 0; transform: translateY(24px) scale(.97); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
