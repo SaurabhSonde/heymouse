@@ -20,7 +20,7 @@ HeyMouse is made by people who give their time to it. We want everyone who takes
 
 ## Reporting
 
-If someone's behaviour worries you, contact the maintainer, [Saurabh Rajendra Sonde](https://github.com/SaurabhSonde), privately, through the contact details on the maintainer's GitHub profile. Say what happened, where, and include links or screenshots if you can. Reports are kept confidential.
+If someone's behaviour worries you, contact the maintainer, [Saurabh Sonde](https://github.com/SaurabhSonde), privately, through the contact details on the maintainer's GitHub profile. Say what happened, where, and include links or screenshots if you can. Reports are kept confidential.
 
 ## What happens next
 
