@@ -78,8 +78,8 @@ jobs:
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends build-essential curl ca-certificates
       - uses: dtolnay/rust-toolchain@stable
-      - name: Test
-        run: cargo test --workspace
+      - name: Build and test
+        run: cargo build --workspace && cargo test --workspace
       - name: The tools start here
         # No mouse in CI: this only checks they load and run on 22.04.
         run: |

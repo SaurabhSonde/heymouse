@@ -54,6 +54,11 @@ function grabbedWholeSeat(grab) {
     return grab.get_seat_state() === all;
 }
 
+// GNOME 42 to 44 hand the event vfuncs a plain event struct (with x, y
+// and keyval fields); 45 and newer hand them a Clutter.Event.
+const coordsOf = event => event.get_coords?.() ?? [event.x, event.y];
+const keyOf = event => event.get_key_symbol?.() ?? event.keyval;
+
 // A full-screen, invisible actor that holds the grab while the ring is
 // pinned and hands its pointer and key events to the ring. It uses the
 // event vfuncs, which every GNOME Shell version we support has.
@@ -65,7 +70,7 @@ class HeyMouseRingCatcher extends Clutter.Actor {
     }
 
     vfunc_motion_event(event) {
-        this._handlers.motion(...event.get_coords());
+        this._handlers.motion(...coordsOf(event));
         return Clutter.EVENT_STOP;
     }
 
@@ -76,7 +81,7 @@ class HeyMouseRingCatcher extends Clutter.Actor {
     }
 
     vfunc_button_release_event(event) {
-        this._handlers.release(...event.get_coords());
+        this._handlers.release(...coordsOf(event));
         return Clutter.EVENT_STOP;
     }
 
@@ -85,7 +90,7 @@ class HeyMouseRingCatcher extends Clutter.Actor {
     }
 
     vfunc_key_press_event(event) {
-        this._handlers.key(event.get_key_symbol());
+        this._handlers.key(keyOf(event));
         return Clutter.EVENT_STOP;
     }
 });
