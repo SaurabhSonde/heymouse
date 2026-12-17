@@ -159,10 +159,19 @@ struct News {
     devices: bool,
     config: bool,
     focus: bool,
+    profile: bool,
 }
 
 impl News {
-    fn send(self, bus: Option<&Bus>, shared: &Shared) {
+    fn send(mut self, bus: Option<&Bus>, shared: &Shared) {
+        // A new focus or new settings can mean a new profile.
+        if self.focus || self.config {
+            let mut state = shared.lock();
+            if state.update_active_profile() {
+                println!("profile: {}", state.active.name);
+                self.profile = true;
+            }
+        }
         let Some(bus) = bus else { return };
         if self.devices {
             bus.devices_changed();
@@ -173,6 +182,10 @@ impl News {
         if self.focus {
             let focus: Focus = shared.lock().focus.clone();
             bus.focus_changed(&focus);
+        }
+        if self.profile {
+            let active = shared.lock().active.clone();
+            bus.active_profile_changed(&active);
         }
     }
 }
@@ -215,6 +228,7 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
         config,
         devices: Vec::new(),
         focus: Focus::default(),
+        active: Default::default(),
         conflicts: Vec::new(),
     });
     update_conflicts(&shared);

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use heymouse_config::{Config, LoadError};
+use heymouse_config::{Config, LoadError, ALL_APPS};
 
 /// A mouse the service is talking to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,12 +29,30 @@ pub struct Focus {
     pub site: String,
 }
 
+/// The profile in use now, chosen from the focus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveProfile {
+    pub id: String,
+    pub name: String,
+}
+
+impl Default for ActiveProfile {
+    fn default() -> Self {
+        ActiveProfile {
+            id: ALL_APPS.into(),
+            name: "All apps".into(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct State {
     pub path: PathBuf,
     pub config: Config,
     pub devices: Vec<DeviceInfo>,
     pub focus: Focus,
+    /// Follows `focus` and `config`; see [`State::update_active_profile`].
+    pub active: ActiveProfile,
     /// Other Logitech tools running now, which would fight over the mouse.
     pub conflicts: Vec<String>,
 }
@@ -47,6 +65,29 @@ impl State {
         heymouse_config::save(&self.path, &config)?;
         self.config = config;
         Ok(())
+    }
+
+    /// Picks the profile for the current focus: site, then app, then All
+    /// apps. Call it after the focus or the settings change. Returns true
+    /// when the profile, or its name, is different from before.
+    pub fn update_active_profile(&mut self) -> bool {
+        let id = self
+            .config
+            .profile_for(&self.focus.app_id, &self.focus.site)
+            .to_string();
+        let name = self
+            .config
+            .profiles
+            .get(&id)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "All apps".into());
+        let next = ActiveProfile { id, name };
+        if next == self.active {
+            false
+        } else {
+            self.active = next;
+            true
+        }
     }
 
     pub fn upsert_device(&mut self, info: DeviceInfo) -> bool {
@@ -100,6 +141,7 @@ mod tests {
             config: Config::default(),
             devices: Vec::new(),
             focus: Focus::default(),
+            active: Default::default(),
             conflicts: Vec::new(),
         }
     }
@@ -133,5 +175,79 @@ mod tests {
         assert!(s.remove_devices("hidraw3/"));
         assert_eq!(s.devices.len(), 1);
         assert!(!s.remove_devices("hidraw3/"));
+    }
+
+    /// A fake focus feed: the bridge reports one window after another and
+    /// the profile follows, saying so only when it really changes.
+    #[test]
+    fn profile_follows_the_focus() {
+        let mut s = state("profiles");
+        s.set_config_text(
+            r#"
+[profiles.firefox]
+name = "Firefox"
+kind = "app"
+match = "firefox"
+
+[profiles.github]
+name = "GitHub"
+kind = "site"
+match = "github.com"
+parent = "firefox"
+
+[profiles.code]
+name = "VS Code"
+kind = "app"
+match = "code"
+"#,
+        )
+        .unwrap();
+
+        let feed = [
+            ("org.gnome.Nautilus", "", None), // already All apps
+            ("org.mozilla.firefox", "", Some("firefox")),
+            ("org.mozilla.firefox", "news.ycombinator.com", None),
+            ("org.mozilla.firefox", "github.com", Some("github")),
+            ("org.mozilla.firefox", "gist.github.com", None),
+            ("code", "", Some("code")),
+            ("Code", "", None),
+            ("", "", Some("all")),
+        ];
+        for (app, site, expect) in feed {
+            s.focus = Focus {
+                source: "test".into(),
+                app_id: app.into(),
+                site: site.into(),
+            };
+            let changed = s.update_active_profile();
+            assert_eq!(changed, expect.is_some(), "{app} {site}");
+            if let Some(id) = expect {
+                assert_eq!(s.active.id, id);
+            }
+        }
+        let _ = std::fs::remove_dir_all(s.path.parent().unwrap());
+    }
+
+    #[test]
+    fn profile_follows_the_settings() {
+        let mut s = state("profile-settings");
+        s.focus.app_id = "firefox".into();
+        assert!(!s.update_active_profile());
+        s.set_config_text(
+            "[profiles.ff]\nname = \"Firefox\"\nkind = \"app\"\nmatch = \"firefox\"\n",
+        )
+        .unwrap();
+        assert!(s.update_active_profile());
+        assert_eq!(s.active.name, "Firefox");
+        s.set_config_text(
+            "[profiles.ff]\nname = \"Browser\"\nkind = \"app\"\nmatch = \"firefox\"\n",
+        )
+        .unwrap();
+        assert!(s.update_active_profile());
+        assert_eq!(s.active.id, "ff");
+        s.set_config_text("").unwrap();
+        assert!(s.update_active_profile());
+        assert_eq!(s.active, ActiveProfile::default());
+        let _ = std::fs::remove_dir_all(s.path.parent().unwrap());
     }
 }

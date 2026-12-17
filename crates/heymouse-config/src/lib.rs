@@ -15,6 +15,7 @@
 
 mod binding;
 mod file;
+mod matching;
 mod profiles;
 mod schema;
 
