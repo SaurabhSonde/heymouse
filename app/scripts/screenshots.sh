@@ -44,6 +44,16 @@ if [ "${1:-}" = --one ]; then
     at() { xdotool mousemove --window "$win" "$1" "$2" click 1; sleep "${3:-0.8}"; }
     hover() { xdotool mousemove --window "$win" "$1" "$2"; sleep 0.5; }
     key() { xdotool key "$@"; sleep 0.6; }
+    # drag X1 Y1 X2 Y2: press, move in steps, let go.
+    drag() {
+      xdotool mousemove --window "$win" "$1" "$2" mousedown 1; sleep 0.2
+      for i in 1 2 3 4 5 6; do
+        xdotool mousemove --window "$win" $(( $1 + ($3 - $1) * i / 6 )) $(( $2 + ($4 - $2) * i / 6 )); sleep 0.05
+      done
+      xdotool mouseup 1; sleep 0.8
+    }
+    # wheel X Y N: N clicks of the scroll wheel down at a point.
+    wheel() { xdotool mousemove --window "$win" "$1" "$2" click --repeat "$3" 5; sleep 0.6; }
     type() { xdotool type --delay 40 "$1"; sleep 0.4; }
     shot() { import -window root "$(dirname "$file")/$1.png"; }
     eval "$SHOT_DO"
