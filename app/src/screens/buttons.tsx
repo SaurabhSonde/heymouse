@@ -389,7 +389,7 @@ function Inspector({
       ) : slot === "thumb-wheel" ? (
         <div className="flex flex-col gap-3 px-4 pb-4">
           <Note>
-            The thumb wheel scrolls sideways. Its speed and direction are with the scroll wheel settings.
+            The thumb wheel scrolls sideways. You can turn its direction around on Point and scroll.
           </Note>
           <button
             type="button"
