@@ -7,7 +7,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::event::{poll, PollFd, PollFlags, Timespec};
 
@@ -51,24 +51,46 @@ impl Transport for Hidraw {
         Ok(())
     }
 
+    /// Waits up to `timeout` for one report. A signal arriving meanwhile
+    /// (Ctrl+C, a window resize, an ignored Ctrl+Z) doesn't end the wait
+    /// early with an error: the wait carries on for the time that is left,
+    /// and callers check their own stop flags between reads.
     fn read(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<usize> {
-        let ts = Timespec {
-            tv_sec: timeout.as_secs().try_into().unwrap_or(i64::MAX),
-            tv_nsec: timeout.subsec_nanos().into(),
-        };
-        let fd = self.file.as_fd();
-        let mut fds = [PollFd::new(&fd, PollFlags::IN)];
-        let ready = poll(&mut fds, Some(&ts)).map_err(io::Error::from)?;
-        if ready == 0 {
-            return Ok(0);
+        let deadline = Instant::now() + timeout;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let ts = Timespec {
+                tv_sec: left.as_secs().try_into().unwrap_or(i64::MAX),
+                tv_nsec: left.subsec_nanos().into(),
+            };
+            let fd = self.file.as_fd();
+            let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+            let ready = match poll(&mut fds, Some(&ts)) {
+                Ok(n) => n,
+                Err(rustix::io::Errno::INTR) => {
+                    if left.is_zero() {
+                        return Ok(0);
+                    }
+                    continue;
+                }
+                Err(e) => return Err(io::Error::from(e)),
+            };
+            if ready == 0 {
+                return Ok(0);
+            }
+            let revents = fds[0].revents();
+            if revents.intersects(PollFlags::HUP | PollFlags::ERR)
+                && !revents.contains(PollFlags::IN)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    format!("{} was unplugged", self.path.display()),
+                ));
+            }
+            match self.file.read(buf) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                other => return other,
+            }
         }
-        let revents = fds[0].revents();
-        if revents.intersects(PollFlags::HUP | PollFlags::ERR) && !revents.contains(PollFlags::IN) {
-            return Err(io::Error::new(
-                io::ErrorKind::NotConnected,
-                format!("{} was unplugged", self.path.display()),
-            ));
-        }
-        self.file.read(buf)
     }
 }
