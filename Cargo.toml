@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hidpp", "crates/heymoused", "crates/heymouse-cli"]
+members = ["crates/hidpp", "crates/heymoused", "crates/heymouse-cli", "crates/heymouse-actions"]
 
 [workspace.package]
 version = "0.1.0"
