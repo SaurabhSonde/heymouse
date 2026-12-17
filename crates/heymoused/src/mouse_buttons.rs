@@ -497,7 +497,10 @@ mod tests {
     fn presses_turn_into_input() {
         let mut mock = mouse().expect(&set(8, 0xC3, 0x33), &[&set(8, 0xC3, 0x33)]);
         let mut dev = Device::new(&mut mock, 2);
-        let mut b = SlotButtons::open(&mut dev, &Config::default(), ALL_APPS)
+        // No gesture tap here: this mock mouse has no haptic motor.
+        let mut config = Config::default();
+        config.haptics.events.gesture.on = false;
+        let mut b = SlotButtons::open(&mut dev, &config, ALL_APPS)
             .unwrap()
             .unwrap();
         b.sync(&mut dev, true);

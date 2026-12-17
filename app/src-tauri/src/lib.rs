@@ -48,6 +48,16 @@ async fn edit(bus: State<'_, Bus>, edit: edit::Edit) -> Result<edit::Settings, s
 }
 
 #[tauri::command]
+async fn play_haptic(bus: State<'_, Bus>, pattern: String) -> Result<(), service::Problem> {
+    match &bus.0 {
+        Some(bus) => service::play_haptic(bus, &pattern).await,
+        None => Err(service::Problem::new(
+            "There's no session bus, so nothing played.",
+        )),
+    }
+}
+
+#[tauri::command]
 async fn checks() -> checks::Checks {
     // Reading sysfs blocks; keep it off the window's thread.
     async_runtime::spawn_blocking(checks::run)
@@ -73,6 +83,7 @@ pub fn run() {
             summary,
             settings,
             edit,
+            play_haptic,
             checks,
             open_bluetooth_settings
         ])

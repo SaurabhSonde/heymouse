@@ -189,6 +189,10 @@ pub struct Buttons {
     /// The tick to play as the ring opens and moves between slots, if the
     /// settings want one.
     ring_tick: Option<HapticPattern>,
+    /// The tap to play when a swipe is recognised, if the settings want one.
+    gesture_tick: Option<HapticPattern>,
+    /// The tap to play when the scroll mode changes, if the settings want one.
+    mode_tick: Option<HapticPattern>,
 }
 
 impl Buttons {
@@ -203,6 +207,8 @@ impl Buttons {
             ring_pinned: false,
             ring_swallow: None,
             ring_tick: None,
+            gesture_tick: None,
+            mode_tick: None,
         };
         b.load(config, profile);
         b
@@ -224,8 +230,11 @@ impl Buttons {
             .iter()
             .map(|&s| config.ring(profile, s).cloned())
             .collect();
-        let tick = config.haptics.events.ring;
-        self.ring_tick = tick.on.then_some(tick.pattern);
+        let events = &config.haptics.events;
+        let on = |e: heymouse_config::HapticEvent| e.on.then_some(e.pattern);
+        self.ring_tick = on(events.ring);
+        self.gesture_tick = on(events.gesture);
+        self.mode_tick = on(events.scroll_mode);
     }
 
     /// The ring's labels for the overlay, one per slot. A slot that does
@@ -307,14 +316,33 @@ impl Buttons {
     fn fire(&self, binding: Option<&Binding>) -> Vec<Output> {
         match binding {
             Some(Binding::Action(a)) => vec![Output::Tap(a.clone())],
-            Some(Binding::ScrollMode) => vec![Output::ToggleScrollMode],
+            Some(Binding::ScrollMode) => self.toggle_scroll_mode(),
             Some(Binding::DpiCycle) => vec![Output::CycleDpi],
             _ => Vec::new(),
         }
     }
 
+    /// Switch between ratchet and free spin, with a tap if the settings
+    /// want one.
+    fn toggle_scroll_mode(&self) -> Vec<Output> {
+        let mut out = vec![Output::ToggleScrollMode];
+        out.extend(self.mode_tick.map(Output::Haptic));
+        out
+    }
+
+    /// A swipe that does something gets a tap first, so you feel it was
+    /// recognised. A plain press of the gesture button doesn't. Nor does a
+    /// swipe that changes the scroll mode, which has its own tap.
     fn finish_gesture(&self, g: Gesture) -> Vec<Output> {
-        self.fire(self.gestures.get(&gesture_slot(g)))
+        let out = self.fire(self.gestures.get(&gesture_slot(g)));
+        let swipe = matches!(g, Gesture::Swipe(_));
+        let has_tap = out.iter().any(|o| matches!(o, Output::Haptic(_)));
+        match self.gesture_tick {
+            Some(p) if swipe && !out.is_empty() && !has_tap => {
+                std::iter::once(Output::Haptic(p)).chain(out).collect()
+            }
+            _ => out,
+        }
     }
 
     fn busy(&self) -> bool {
@@ -363,7 +391,7 @@ impl Buttons {
                     self.tracker.press();
                     Vec::new()
                 }
-                Some(Binding::ScrollMode) => vec![Output::ToggleScrollMode],
+                Some(Binding::ScrollMode) => self.toggle_scroll_mode(),
                 Some(Binding::DpiCycle) => vec![Output::CycleDpi],
                 _ => Vec::new(),
             },
@@ -504,7 +532,14 @@ buttons = { back = "key:Ctrl+Z", thumb-wheel = "zoom", mode-shift = "dpi-cycle" 
         for _ in 0..40 {
             fired.extend(b.motion(0, -20));
         }
-        assert_eq!(fired, [Output::Tap("key:Super+A".parse().unwrap())]);
+        // The gesture tap is on as HeyMouse comes, so it plays first.
+        assert_eq!(
+            fired,
+            [
+                Output::Haptic(HapticPattern::DoubleTick),
+                Output::Tap("key:Super+A".parse().unwrap())
+            ]
+        );
         assert_eq!(b.edge(Released(GESTURE)), []);
         // Movement with nothing held is ignored.
         assert_eq!(b.motion(0, -500), []);
@@ -521,7 +556,73 @@ buttons = { back = "key:Ctrl+Z", thumb-wheel = "zoom", mode-shift = "dpi-cycle" 
         assert_eq!(b.edge(Pressed(FORWARD)), [Output::CycleDpi]);
         b.edge(Pressed(GESTURE));
         let fired: Vec<_> = (0..40).flat_map(|_| b.motion(-20, 0)).collect();
-        assert_eq!(fired, [Output::CycleDpi]);
+        assert_eq!(
+            fired,
+            [Output::Haptic(HapticPattern::DoubleTick), Output::CycleDpi]
+        );
+    }
+
+    #[test]
+    fn haptic_taps_follow_the_settings() {
+        let profile = "[profiles.all]\nname = \"All apps\"\nkind = \"all\"\nbuttons = { back = \"scroll-mode\", gesture = \"gestures\" }\ngestures = { press = \"key:Super\", left = \"scroll-mode\", right = \"key:Super\" }\n";
+        let swipe = |b: &mut Buttons, dx: i16| -> Vec<Output> {
+            b.edge(Pressed(GESTURE));
+            let mut out: Vec<Output> = (0..40).flat_map(|_| b.motion(dx, 0)).collect();
+            out.extend(b.edge(Released(GESTURE)));
+            out
+        };
+
+        // Scroll mode tap on, gesture tap off.
+        let c = config(&format!(
+            "[haptics.events.scroll_mode]\non = true\npattern = \"bump\"\n[haptics.events.gesture]\non = false\npattern = \"tick\"\n{profile}"
+        ));
+        let mut b = Buttons::new(&c, ALL_APPS);
+        assert_eq!(
+            b.edge(Pressed(BACK)),
+            [
+                Output::ToggleScrollMode,
+                Output::Haptic(HapticPattern::Bump)
+            ]
+        );
+        b.edge(Released(BACK));
+        assert_eq!(
+            swipe(&mut b, 20),
+            [Output::Tap("key:Super".parse().unwrap())]
+        );
+
+        // Gesture tap on: a swipe that changes the scroll mode plays only
+        // the scroll mode tap, not two in a row.
+        let c = config(&format!(
+            "[haptics.events.scroll_mode]\non = true\npattern = \"bump\"\n[haptics.events.gesture]\non = true\npattern = \"buzz\"\n{profile}"
+        ));
+        let mut b = Buttons::new(&c, ALL_APPS);
+        assert_eq!(
+            swipe(&mut b, -20),
+            [
+                Output::ToggleScrollMode,
+                Output::Haptic(HapticPattern::Bump)
+            ]
+        );
+        assert_eq!(
+            swipe(&mut b, 20),
+            [
+                Output::Haptic(HapticPattern::Buzz),
+                Output::Tap("key:Super".parse().unwrap())
+            ]
+        );
+        // A plain press of the gesture button gets no gesture tap.
+        b.edge(Pressed(GESTURE));
+        assert_eq!(
+            b.edge(Released(GESTURE)),
+            [Output::Tap("key:Super".parse().unwrap())]
+        );
+
+        // Both off: nothing extra.
+        let c = config(&format!(
+            "[haptics.events.scroll_mode]\non = false\npattern = \"bump\"\n[haptics.events.gesture]\non = false\npattern = \"buzz\"\n{profile}"
+        ));
+        let mut b = Buttons::new(&c, ALL_APPS);
+        assert_eq!(b.edge(Pressed(BACK)), [Output::ToggleScrollMode]);
     }
 
     #[test]

@@ -112,6 +112,7 @@ export interface Backend {
   /** Makes one change and returns the settings as they are now. Rejects with a message for people. */
   edit(edit: Edit): Promise<Settings>;
   openBluetoothSettings(): Promise<void>;
+  playHaptic(pattern: HapticPattern): Promise<void>;
   /** Calls back whenever the snapshot may have changed. Returns an unsubscribe. */
   onChanged(cb: () => void): () => void;
   onButton(cb: (e: ButtonEvent) => void): () => void;
@@ -137,6 +138,7 @@ const app: Backend = {
   settings: () => invoke<Settings | null>("settings"),
   edit: (edit) => invoke<Settings>("edit", { edit }),
   openBluetoothSettings: () => invoke<void>("open_bluetooth_settings"),
+  playHaptic: (pattern) => invoke<void>("play_haptic", { pattern }),
   onChanged: (cb) => subscribe<string>("heymouse://changed", () => cb()),
   onButton: (cb) => subscribe<ButtonEvent>("heymouse://button", cb),
 };
@@ -208,6 +210,7 @@ function demo(): Backend {
       return demoSettings;
     },
     openBluetoothSettings: async () => {},
+    playHaptic: async () => {},
     onChanged: () => () => {},
     onButton: () => () => {},
   };

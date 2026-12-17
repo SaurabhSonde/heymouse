@@ -32,6 +32,8 @@ pub trait Daemon {
 
     fn set_config(&self, text: &str) -> zbus::Result<()>;
 
+    fn play_haptic(&self, pattern: &str) -> zbus::Result<()>;
+
     #[zbus(signal)]
     fn devices_changed(&self) -> zbus::Result<()>;
 
@@ -182,6 +184,16 @@ pub async fn edit(
     daemon.set_config(&config.to_toml()).await?;
     let (profile, _) = daemon.get_active_profile().await?;
     Ok(crate::edit::settings(config, profile))
+}
+
+/// Asks the service to play one tap pattern on every connected mouse with a
+/// haptic panel, at the strength in the settings.
+pub async fn play_haptic(bus: &Connection, pattern: &str) -> Result<(), Problem> {
+    if !is_running(bus).await? {
+        return Err(Problem("HeyMouse isn't running.".into()));
+    }
+    DaemonProxy::new(bus).await?.play_haptic(pattern).await?;
+    Ok(())
 }
 
 /// Sent to the window as `heymouse://button` when a diverted button on the

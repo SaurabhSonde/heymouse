@@ -88,6 +88,24 @@ impl Fake {
         Ok(())
     }
 
+    fn play_haptic(&self, pattern: String) -> fdo::Result<()> {
+        const KNOWN: [&str; 6] = [
+            "tick",
+            "double-tick",
+            "bump",
+            "buzz",
+            "ramp-up",
+            "heartbeat",
+        ];
+        if !KNOWN.contains(&pattern.as_str()) {
+            return Err(fdo::Error::InvalidArgs(format!(
+                "no tap pattern called {pattern}"
+            )));
+        }
+        eprintln!("haptic: {pattern}");
+        Ok(())
+    }
+
     fn get_active_profile(&self) -> (String, String) {
         let id = std::env::var("HEYMOUSE_FAKE_PROFILE").unwrap_or_else(|_| "all".into());
         let config = self.config.lock().unwrap();
