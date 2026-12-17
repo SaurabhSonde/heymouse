@@ -4,11 +4,14 @@
 mod apps;
 mod checks;
 mod edit;
+mod prefs;
 mod presets;
 mod service;
 mod settings;
+mod system;
+mod tray;
 
-use tauri::{async_runtime, Manager, State};
+use tauri::{async_runtime, AppHandle, Manager, State, WindowEvent};
 use zbus::Connection;
 
 /// The session bus, opened once. `None` if there isn't one, in which case
@@ -86,8 +89,97 @@ fn open_bluetooth_settings() -> Result<(), String> {
         .map_err(|_| "Open Settings, then Bluetooth.".to_string())
 }
 
+#[tauri::command]
+fn get_prefs(app: AppHandle) -> prefs::Prefs {
+    prefs::read(&app)
+}
+
+/// Shows or hides the top bar icon and keeps the choice.
+#[tauri::command]
+fn set_tray(app: AppHandle, on: bool) -> Result<prefs::Prefs, String> {
+    let mut next = prefs::read(&app);
+    next.tray = on;
+    prefs::write(&app, &next)?;
+    tray::set_visible(&app, on);
+    Ok(next)
+}
+
+/// Whether the top bar icon could be made on this computer.
+#[tauri::command]
+fn tray_available(app: AppHandle) -> bool {
+    app.tray_by_id("main").is_some()
+}
+
+#[tauri::command]
+async fn login_start() -> system::LoginStart {
+    async_runtime::spawn_blocking(system::login_start)
+        .await
+        .unwrap_or(system::LoginStart {
+            available: false,
+            enabled: false,
+        })
+}
+
+#[tauri::command]
+async fn set_login_start(on: bool) -> Result<system::LoginStart, String> {
+    async_runtime::spawn_blocking(move || system::set_login_start(on))
+        .await
+        .map_err(|_| "Couldn't reach systemctl.".to_string())?
+}
+
+#[tauri::command]
+async fn desktop_info(bus: State<'_, Bus>) -> Result<system::Desktop, ()> {
+    let source = match &bus.0 {
+        Some(bus) => service::focus_source(bus).await,
+        None => String::new(),
+    };
+    Ok(
+        async_runtime::spawn_blocking(move || system::desktop(source))
+            .await
+            .unwrap_or_default(),
+    )
+}
+
+/// Plain text for a bug report: versions, desktop, and the mice HeyMouse
+/// sees.
+#[tauri::command]
+async fn device_report(app: AppHandle, bus: State<'_, Bus>) -> Result<String, ()> {
+    let (snapshot, source) = match &bus.0 {
+        Some(bus) => (
+            service::snapshot(bus).await.unwrap_or_default(),
+            service::focus_source(bus).await,
+        ),
+        None => (service::Snapshot::default(), String::new()),
+    };
+    let version = app.package_info().version.to_string();
+    Ok(async_runtime::spawn_blocking(move || {
+        let checks = checks::run();
+        let desktop = system::desktop(source);
+        system::report(&system::ReportInput {
+            app_version: &version,
+            snapshot: &snapshot,
+            checks: &checks,
+            desktop: &desktop,
+            os: system::os_name(),
+            kernel: system::kernel(),
+        })
+    })
+    .await
+    .unwrap_or_default())
+}
+
+#[tauri::command]
+fn open_page(which: String) -> Result<(), String> {
+    system::open_page(&which)
+}
+
 pub fn run() {
     tauri::Builder::default()
+        // A second launch brings the open window forward instead of
+        // starting another HeyMouse.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            tray::show_window(app)
+        }))
         .invoke_handler(tauri::generate_handler![
             snapshot,
             summary,
@@ -96,9 +188,31 @@ pub fn run() {
             play_haptic,
             recent_apps,
             checks,
-            open_bluetooth_settings
+            open_bluetooth_settings,
+            get_prefs,
+            set_tray,
+            tray_available,
+            login_start,
+            set_login_start,
+            desktop_info,
+            device_report,
+            open_page
         ])
+        .on_window_event(|window, event| {
+            // With the icon in the top bar, closing the window keeps
+            // HeyMouse there; Quit is in the icon's menu.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if tray::is_shown(window.app_handle()) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .setup(|app| {
+            let visible = prefs::read(app.handle()).tray;
+            if let Err(e) = tray::create(app.handle(), visible) {
+                eprintln!("heymouse-app: no top bar icon: {e}");
+            }
             let bus = async_runtime::block_on(Connection::session()).ok();
             if let Some(bus) = bus.clone() {
                 let handle = app.handle().clone();

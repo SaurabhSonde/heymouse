@@ -55,7 +55,14 @@ impl Fake {
 
     #[zbus(property)]
     fn conflicts(&self) -> Vec<String> {
-        Vec::new()
+        // HEYMOUSE_FAKE_CONFLICTS=Solaar,logiops shows the warning.
+        std::env::var("HEYMOUSE_FAKE_CONFLICTS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect()
     }
 
     fn list_devices(&self) -> Vec<(String, String, String, i32)> {
@@ -117,6 +124,14 @@ impl Fake {
             .filter(|s| !s.is_empty())
             .map(String::from)
             .collect()
+    }
+
+    /// Who reports the app in front. HEYMOUSE_FAKE_FOCUS_SOURCE changes it
+    /// ("gnome-shell" by default, "x11", or empty for nobody).
+    fn get_focus(&self) -> (String, String, String) {
+        let source =
+            std::env::var("HEYMOUSE_FAKE_FOCUS_SOURCE").unwrap_or_else(|_| "gnome-shell".into());
+        (source, "code".into(), String::new())
     }
 
     fn get_active_profile(&self) -> (String, String) {
