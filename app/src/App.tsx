@@ -10,12 +10,13 @@ import { useTheme } from "@/lib/theme";
 import { show } from "@/lib/window";
 import { ComingNext } from "@/screens/coming-next";
 import { NoMouse } from "@/screens/no-mouse";
+import { Buttons } from "@/screens/buttons";
 import { Overview } from "@/screens/overview";
 
 const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [], activeProfile: "" };
 
 export default function App() {
-  const { state, refresh } = useService();
+  const { state, refresh, edit } = useService();
   const { theme, toggle } = useTheme();
   const [screen, setScreen] = useState<ScreenId>("overview");
 
@@ -60,6 +61,14 @@ export default function App() {
                 device={snapshot.devices[0]}
                 summary={state.status === "ready" ? state.summary : null}
                 activeProfile={snapshot.activeProfile}
+                onNavigate={setScreen}
+              />
+            ) : screen === "buttons" ? (
+              <Buttons
+                key={snapshot.devices[0].id}
+                device={snapshot.devices[0]}
+                settings={state.status === "ready" ? state.settings : null}
+                onEdit={edit}
                 onNavigate={setScreen}
               />
             ) : (

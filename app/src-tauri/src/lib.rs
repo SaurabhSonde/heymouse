@@ -2,6 +2,7 @@
 //! from and writes to the HeyMouse service.
 
 mod checks;
+mod edit;
 mod service;
 mod settings;
 
@@ -29,6 +30,24 @@ async fn summary(bus: State<'_, Bus>) -> Result<Option<settings::Summary>, servi
 }
 
 #[tauri::command]
+async fn settings(bus: State<'_, Bus>) -> Result<Option<edit::Settings>, service::Problem> {
+    match &bus.0 {
+        Some(bus) => service::settings(bus).await,
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn edit(bus: State<'_, Bus>, edit: edit::Edit) -> Result<edit::Settings, service::Problem> {
+    match &bus.0 {
+        Some(bus) => service::edit(bus, edit).await,
+        None => Err(service::Problem::new(
+            "There's no session bus, so nothing was changed.",
+        )),
+    }
+}
+
+#[tauri::command]
 async fn checks() -> checks::Checks {
     // Reading sysfs blocks; keep it off the window's thread.
     async_runtime::spawn_blocking(checks::run)
@@ -52,6 +71,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             summary,
+            settings,
+            edit,
             checks,
             open_bluetooth_settings
         ])

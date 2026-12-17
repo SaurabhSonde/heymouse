@@ -31,6 +31,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["macros"] }
 hidpp = { path = "../../crates/hidpp" }
 heymouse-config = { path = "../../crates/heymouse-config" }
+heymouse-actions = { path = "../../crates/heymouse-actions" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs"] }

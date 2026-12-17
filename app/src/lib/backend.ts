@@ -4,6 +4,7 @@
 // `?demo=noservice` or `?demo=connected` to the address to pick one.
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import demoSettingsJson from "./demo-settings.json";
 
 export type Device = {
   id: string;
@@ -46,11 +47,57 @@ export type Summary = {
   buttons: ButtonSetting[];
 };
 
+/** A profile as the settings file keeps it: only what it changes. */
+export type Profile = {
+  name: string;
+  kind: "all" | "app" | "site";
+  match?: string;
+  parent?: string;
+  buttons?: Record<string, string>;
+  gestures?: Record<string, string>;
+  ring?: Record<string, string>;
+};
+
+/** The settings file, as data. Bindings are in their text form, like `key:Ctrl+C`. */
+export type Config = {
+  version: number;
+  pointer: { dpi: number; acceleration: boolean };
+  scroll: Record<string, unknown>;
+  thumb_wheel: { speed: number; inverted: boolean };
+  haptics: Record<string, unknown>;
+  profiles: Record<string, Profile>;
+};
+
+/** One thing a control can be set to, as the action picker lists it. */
+export type Choice = { binding: string; label: string; keys: string[] };
+export type ChoiceGroup = { name: string; choices: Choice[] };
+
+/** Everything the screens that change settings need. */
+export type Settings = {
+  config: Config;
+  /** A name for people for every binding in the file and in the catalog. */
+  labels: Record<string, string>;
+  catalog: ChoiceGroup[];
+  /** All apps as HeyMouse comes, for "back to default". */
+  defaults: Profile;
+  activeProfile: string;
+};
+
+/** One change, made on the service's latest settings. A null binding goes back to what the profile falls back to. */
+export type Edit =
+  | { kind: "button"; profile: string; slot: string; binding: string | null }
+  | { kind: "gesture"; profile: string; slot: string; binding: string | null }
+  | { kind: "ring"; profile: string; slot: string; binding: string | null };
+
 export interface Backend {
   snapshot(): Promise<Snapshot>;
   checks(): Promise<Checks>;
   /** The settings, or null while the service isn't running. */
   summary(): Promise<Summary | null>;
+  /** The whole settings file, or null while the service isn't running. */
+  settings(): Promise<Settings | null>;
+  /** Makes one change and returns the settings as they are now. Rejects with a message for people. */
+  edit(edit: Edit): Promise<Settings>;
   openBluetoothSettings(): Promise<void>;
   /** Calls back whenever the snapshot may have changed. Returns an unsubscribe. */
   onChanged(cb: () => void): () => void;
@@ -74,6 +121,8 @@ const app: Backend = {
   snapshot: () => invoke<Snapshot>("snapshot"),
   checks: () => invoke<Checks>("checks"),
   summary: () => invoke<Summary | null>("summary"),
+  settings: () => invoke<Settings | null>("settings"),
+  edit: (edit) => invoke<Settings>("edit", { edit }),
   openBluetoothSettings: () => invoke<void>("open_bluetooth_settings"),
   onChanged: (cb) => subscribe<string>("heymouse://changed", () => cb()),
   onButton: (cb) => subscribe<ButtonEvent>("heymouse://button", cb),
@@ -101,6 +150,23 @@ const demoSummary: Summary = {
   ],
 };
 
+// Made by `cargo run --example demo_settings` in src-tauri.
+let demoSettings = demoSettingsJson as unknown as Settings;
+
+/** Roughly what the service does with an edit, for working on the design in a browser. */
+function demoEdit(s: Settings, e: Edit): Settings {
+  const next: Settings = structuredClone(s);
+  const key = e.kind === "button" ? "buttons" : e.kind === "gesture" ? "gestures" : "ring";
+  const profile = next.config.profiles[e.profile];
+  const map = (profile[key] ??= {});
+  const fallback = e.profile === "all" ? next.defaults[key]?.[e.slot] : undefined;
+  const value = e.binding ?? fallback;
+  if (value === undefined) delete map[e.slot];
+  else map[e.slot] = value;
+  if (e.binding && !next.labels[e.binding]) next.labels[e.binding] = e.binding.replace(/^key:/, "");
+  return next;
+}
+
 function demo(): Backend {
   const which = new URLSearchParams(location.search).get("demo") ?? "connected";
   const running = which !== "noservice";
@@ -115,6 +181,11 @@ function demo(): Backend {
     snapshot: async () => snap,
     checks: async () => ({ receivers: [], found: which === "connected" ? 1 : 0, permission: which === "connected" ? true : null }),
     summary: async () => (running ? demoSummary : null),
+    settings: async () => (running ? demoSettings : null),
+    edit: async (e) => {
+      demoSettings = demoEdit(demoSettings, e);
+      return demoSettings;
+    },
     openBluetoothSettings: async () => {},
     onChanged: () => () => {},
     onButton: () => () => {},

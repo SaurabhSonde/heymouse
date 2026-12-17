@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { backend, type Checks, type Snapshot, type Summary } from "./backend";
+import { backend, inApp, type Checks, type Edit, type Settings, type Snapshot, type Summary } from "./backend";
 
 export type ServiceState =
   | { status: "loading" }
-  | { status: "ready"; snapshot: Snapshot; checks: Checks; summary: Summary | null }
+  | { status: "ready"; snapshot: Snapshot; checks: Checks; summary: Summary | null; settings: Settings | null }
   | { status: "error"; message: string };
 
 /**
@@ -25,13 +25,17 @@ export function useService() {
       do {
         again.current = false;
         try {
-          const [snapshot, checks, summary] = await Promise.all([
+          const [snapshot, checks, summary, settings] = await Promise.all([
             backend.snapshot(),
             backend.checks(),
             // A settings file that fails to read shouldn't hide the rest.
             backend.summary().catch(() => null),
+            backend.settings().catch(() => null),
           ]);
-          setState({ status: "ready", snapshot, checks, summary });
+          // Something changed while reading: skip this read so an older
+          // value never flashes over a newer one, and read again.
+          if (again.current) continue;
+          setState({ status: "ready", snapshot, checks, summary, settings });
         } catch (e) {
           setState({ status: "error", message: String(e) });
         }
@@ -48,5 +52,16 @@ export function useService() {
     return backend.onChanged(() => void refresh());
   }, [refresh]);
 
-  return { state, refresh };
+  /**
+   * Makes one change. The new settings show at once; the service's
+   * ConfigChanged signal then brings the rest (the Overview's summary) up to date.
+   */
+  const edit = useCallback(async (e: Edit): Promise<void> => {
+    const settings = await backend.edit(e);
+    if (inFlight.current) again.current = true;
+    setState((s) => (s.status === "ready" ? { ...s, settings } : s));
+    if (!inApp) void refresh();
+  }, [refresh]);
+
+  return { state, refresh, edit };
 }

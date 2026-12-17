@@ -1,0 +1,477 @@
+{
+  "config": {
+    "version": 1,
+    "pointer": {
+      "dpi": 1600,
+      "acceleration": false
+    },
+    "scroll": {
+      "mode": "smartshift",
+      "smartshift_threshold": 12,
+      "natural": false,
+      "speed": 60,
+      "smooth": true
+    },
+    "thumb_wheel": {
+      "speed": 50,
+      "inverted": false
+    },
+    "haptics": {
+      "strength": "medium",
+      "events": {
+        "ring": {
+          "on": true,
+          "pattern": "tick"
+        },
+        "gesture": {
+          "on": true,
+          "pattern": "double-tick"
+        },
+        "scroll_mode": {
+          "on": false,
+          "pattern": "bump"
+        },
+        "low_battery": {
+          "on": true,
+          "pattern": "heartbeat"
+        },
+        "notifications": {
+          "on": false,
+          "pattern": "tick"
+        }
+      }
+    },
+    "profiles": {
+      "all": {
+        "name": "All apps",
+        "kind": "all",
+        "buttons": {
+          "right": "click:right",
+          "middle": "click:middle",
+          "mode-shift": "scroll-mode",
+          "thumb-wheel": "hscroll",
+          "forward": "click:forward",
+          "back": "click:back",
+          "haptic-panel": "ring",
+          "gesture": "gestures"
+        },
+        "gestures": {
+          "press": "key:Super",
+          "up": "key:Super+A",
+          "down": "key:Super+D",
+          "left": "key:Super+PageUp",
+          "right": "key:Super+PageDown"
+        },
+        "ring": {
+          "up": "key:Super",
+          "up-right": "key:Print",
+          "right": "key:Super+PageDown",
+          "down-right": "media:play-pause",
+          "down": "media:mic-mute",
+          "down-left": "key:Ctrl+C",
+          "left": "key:Super+PageUp",
+          "up-left": "key:Ctrl+V"
+        }
+      },
+      "code": {
+        "name": "VS Code",
+        "kind": "app",
+        "match": "code",
+        "buttons": {
+          "back": "key:Ctrl+Z"
+        }
+      },
+      "files": {
+        "name": "Files",
+        "kind": "app",
+        "match": "nautilus"
+      },
+      "firefox": {
+        "name": "Firefox",
+        "kind": "app",
+        "match": "firefox"
+      }
+    }
+  },
+  "labels": {
+    "click:back": "Back",
+    "click:forward": "Forward",
+    "click:left": "Left click",
+    "click:middle": "Middle click",
+    "click:right": "Right click",
+    "dpi-cycle": "Cycle pointer speed",
+    "gestures": "Gestures",
+    "hscroll": "Horizontal scroll",
+    "key:Alt+Left": "Back",
+    "key:Alt+Right": "Forward",
+    "key:Ctrl+C": "Copy",
+    "key:Ctrl+F": "Find",
+    "key:Ctrl+PageDown": "Next tab",
+    "key:Ctrl+PageUp": "Previous tab",
+    "key:Ctrl+Shift+T": "Reopen closed tab",
+    "key:Ctrl+Shift+Z": "Redo",
+    "key:Ctrl+Tab": "Switch tabs",
+    "key:Ctrl+V": "Paste",
+    "key:Ctrl+X": "Cut",
+    "key:Ctrl+Z": "Undo",
+    "key:Print": "Screenshot",
+    "key:Super": "Show all windows",
+    "key:Super+A": "Show apps",
+    "key:Super+D": "Show desktop",
+    "key:Super+L": "Lock screen",
+    "key:Super+PageDown": "Desktop to the right",
+    "key:Super+PageUp": "Desktop to the left",
+    "media:brightness-down": "Dimmer",
+    "media:brightness-up": "Brighter",
+    "media:mic-mute": "Mute microphone",
+    "media:mute": "Mute",
+    "media:next": "Next song",
+    "media:play-pause": "Play or pause",
+    "media:previous": "Previous song",
+    "media:volume-down": "Volume down",
+    "media:volume-up": "Volume up",
+    "none": "Do nothing",
+    "ring": "Action ring",
+    "scroll-mode": "Change scroll mode",
+    "scroll:down": "Scroll down",
+    "scroll:left": "Scroll left",
+    "scroll:right": "Scroll right",
+    "scroll:up": "Scroll up"
+  },
+  "catalog": [
+    {
+      "name": "Mouse",
+      "choices": [
+        {
+          "binding": "click:right",
+          "label": "Right click",
+          "keys": []
+        },
+        {
+          "binding": "click:middle",
+          "label": "Middle click",
+          "keys": []
+        },
+        {
+          "binding": "click:back",
+          "label": "Back",
+          "keys": []
+        },
+        {
+          "binding": "click:forward",
+          "label": "Forward",
+          "keys": []
+        },
+        {
+          "binding": "click:left",
+          "label": "Left click",
+          "keys": []
+        },
+        {
+          "binding": "scroll:up",
+          "label": "Scroll up",
+          "keys": []
+        },
+        {
+          "binding": "scroll:down",
+          "label": "Scroll down",
+          "keys": []
+        },
+        {
+          "binding": "scroll:left",
+          "label": "Scroll left",
+          "keys": []
+        },
+        {
+          "binding": "scroll:right",
+          "label": "Scroll right",
+          "keys": []
+        }
+      ]
+    },
+    {
+      "name": "HeyMouse",
+      "choices": [
+        {
+          "binding": "ring",
+          "label": "Action ring",
+          "keys": []
+        },
+        {
+          "binding": "gestures",
+          "label": "Gestures",
+          "keys": []
+        },
+        {
+          "binding": "scroll-mode",
+          "label": "Change scroll mode",
+          "keys": []
+        },
+        {
+          "binding": "dpi-cycle",
+          "label": "Cycle pointer speed",
+          "keys": []
+        }
+      ]
+    },
+    {
+      "name": "Desktop",
+      "choices": [
+        {
+          "binding": "key:Super",
+          "label": "Show all windows",
+          "keys": [
+            "Super"
+          ]
+        },
+        {
+          "binding": "key:Super+A",
+          "label": "Show apps",
+          "keys": [
+            "Super",
+            "A"
+          ]
+        },
+        {
+          "binding": "key:Super+D",
+          "label": "Show desktop",
+          "keys": [
+            "Super",
+            "D"
+          ]
+        },
+        {
+          "binding": "key:Super+PageUp",
+          "label": "Desktop to the left",
+          "keys": [
+            "Super",
+            "PageUp"
+          ]
+        },
+        {
+          "binding": "key:Super+PageDown",
+          "label": "Desktop to the right",
+          "keys": [
+            "Super",
+            "PageDown"
+          ]
+        },
+        {
+          "binding": "key:Super+L",
+          "label": "Lock screen",
+          "keys": [
+            "Super",
+            "L"
+          ]
+        },
+        {
+          "binding": "key:Print",
+          "label": "Screenshot",
+          "keys": [
+            "Print"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Navigate",
+      "choices": [
+        {
+          "binding": "key:Alt+Left",
+          "label": "Back",
+          "keys": [
+            "Alt",
+            "Left"
+          ]
+        },
+        {
+          "binding": "key:Alt+Right",
+          "label": "Forward",
+          "keys": [
+            "Alt",
+            "Right"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+Tab",
+          "label": "Switch tabs",
+          "keys": [
+            "Ctrl",
+            "Tab"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+PageUp",
+          "label": "Previous tab",
+          "keys": [
+            "Ctrl",
+            "PageUp"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+PageDown",
+          "label": "Next tab",
+          "keys": [
+            "Ctrl",
+            "PageDown"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+Shift+T",
+          "label": "Reopen closed tab",
+          "keys": [
+            "Ctrl",
+            "Shift",
+            "T"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Edit",
+      "choices": [
+        {
+          "binding": "key:Ctrl+C",
+          "label": "Copy",
+          "keys": [
+            "Ctrl",
+            "C"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+V",
+          "label": "Paste",
+          "keys": [
+            "Ctrl",
+            "V"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+X",
+          "label": "Cut",
+          "keys": [
+            "Ctrl",
+            "X"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+Z",
+          "label": "Undo",
+          "keys": [
+            "Ctrl",
+            "Z"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+Shift+Z",
+          "label": "Redo",
+          "keys": [
+            "Ctrl",
+            "Shift",
+            "Z"
+          ]
+        },
+        {
+          "binding": "key:Ctrl+F",
+          "label": "Find",
+          "keys": [
+            "Ctrl",
+            "F"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Media",
+      "choices": [
+        {
+          "binding": "media:play-pause",
+          "label": "Play or pause",
+          "keys": []
+        },
+        {
+          "binding": "media:next",
+          "label": "Next song",
+          "keys": []
+        },
+        {
+          "binding": "media:previous",
+          "label": "Previous song",
+          "keys": []
+        },
+        {
+          "binding": "media:volume-up",
+          "label": "Volume up",
+          "keys": []
+        },
+        {
+          "binding": "media:volume-down",
+          "label": "Volume down",
+          "keys": []
+        },
+        {
+          "binding": "media:mute",
+          "label": "Mute",
+          "keys": []
+        },
+        {
+          "binding": "media:mic-mute",
+          "label": "Mute microphone",
+          "keys": []
+        },
+        {
+          "binding": "media:brightness-up",
+          "label": "Brighter",
+          "keys": []
+        },
+        {
+          "binding": "media:brightness-down",
+          "label": "Dimmer",
+          "keys": []
+        }
+      ]
+    },
+    {
+      "name": "Other",
+      "choices": [
+        {
+          "binding": "none",
+          "label": "Do nothing",
+          "keys": []
+        }
+      ]
+    }
+  ],
+  "defaults": {
+    "name": "All apps",
+    "kind": "all",
+    "buttons": {
+      "right": "click:right",
+      "middle": "click:middle",
+      "mode-shift": "scroll-mode",
+      "thumb-wheel": "hscroll",
+      "forward": "click:forward",
+      "back": "click:back",
+      "haptic-panel": "ring",
+      "gesture": "gestures"
+    },
+    "gestures": {
+      "press": "key:Super",
+      "up": "key:Super+A",
+      "down": "key:Super+D",
+      "left": "key:Super+PageUp",
+      "right": "key:Super+PageDown"
+    },
+    "ring": {
+      "up": "key:Super",
+      "up-right": "key:Print",
+      "right": "key:Super+PageDown",
+      "down-right": "media:play-pause",
+      "down": "media:mic-mute",
+      "down-left": "key:Ctrl+C",
+      "left": "key:Super+PageUp",
+      "up-left": "key:Ctrl+V"
+    }
+  },
+  "activeProfile": "all"
+}

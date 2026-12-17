@@ -8,7 +8,8 @@
 #
 # States: noservice (no HeyMouse service), empty (service, no mouse),
 # connected (a stand-in MX Master 4), pressed (the same, with its haptic
-# panel held down). Themes: light and dark.
+# panel held down). Themes: light and dark. SHOT_DO (see below) clicks
+# through the window and takes shots along the way.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,7 +35,21 @@ if [ "${1:-}" = --one ]; then
     for w in $(xdotool search --name '^HeyMouse$'); do xdotool windowsize "$w" "${SHOT_SIZE%x*}" "${SHOT_SIZE#*x}"; done
     sleep 1.5
   fi
-  import -window root "$file"
+  if [ -n "${SHOT_DO:-}" ]; then
+    # SHOT_DO drives the window like a person would, then takes shots:
+    #   SHOT_DO='at 80 160; shot buttons; at 600 300; key ctrl+c; shot copied'
+    # `at X Y` clicks at a point in the window, `key` presses keys, `type`
+    # types text, `shot NAME` saves NAME.png next to the output file.
+    win="$(xdotool search --name '^HeyMouse$' | head -1)"
+    at() { xdotool mousemove --window "$win" "$1" "$2" click 1; sleep "${3:-0.8}"; }
+    hover() { xdotool mousemove --window "$win" "$1" "$2"; sleep 0.5; }
+    key() { xdotool key "$@"; sleep 0.6; }
+    type() { xdotool type --delay 40 "$1"; sleep 0.4; }
+    shot() { import -window root "$(dirname "$file")/$1.png"; }
+    eval "$SHOT_DO"
+  else
+    import -window root "$file"
+  fi
   kill "$pid" 2>/dev/null || true
   kill $(jobs -p) 2>/dev/null || true
   exit 0
