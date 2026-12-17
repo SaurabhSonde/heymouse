@@ -58,7 +58,7 @@ export function NoMouse({
   const receivers = checks?.receivers ?? [];
 
   return (
-    <div className="grid min-h-full animate-screen-in grid-cols-[240px_minmax(0,400px)] content-center items-center justify-center gap-14 px-4 pt-1 pb-6">
+    <div className="grid min-h-full grid-cols-[240px_minmax(0,400px)] content-center items-center justify-center gap-14 px-4 pt-1 pb-6">
       <div className="relative size-60 justify-self-center" aria-hidden="true">
         <span className="absolute top-1/2 left-1/2 size-[150px] -translate-1/2 rounded-full border border-ink/8" />
         <span className="absolute top-1/2 left-1/2 size-[236px] -translate-1/2 rounded-full border border-ink/8" />

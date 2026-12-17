@@ -5,7 +5,7 @@ import { SCREENS, type ScreenId } from "@/lib/screens";
 export function ComingNext({ id }: { id: ScreenId }) {
   const s = SCREENS[id];
   return (
-    <div className="flex min-h-full animate-screen-in flex-col items-center justify-center gap-3 px-4 pt-1 pb-6 text-center">
+    <div className="flex min-h-full flex-col items-center justify-center gap-3 px-4 pt-1 pb-6 text-center">
       <span className="flex size-12 items-center justify-center rounded-xl bg-ink/5 text-faint">
         <Icon name={s.icon} className="size-6 stroke-[1.4]" />
       </span>

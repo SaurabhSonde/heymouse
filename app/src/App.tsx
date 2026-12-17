@@ -43,7 +43,9 @@ export default function App() {
             theme={theme}
             onToggleTheme={toggle}
           />
-          <div className="min-h-0 flex-1 overflow-auto">
+          {/* Screens swap in place with no entry motion: a slide made the content
+              overflow for a moment and flashed a scroll bar on every switch. */}
+          <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
             {noMouse ? (
               <NoMouse
                 key="no-mouse"
