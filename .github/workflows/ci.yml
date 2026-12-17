@@ -60,3 +60,25 @@ jobs:
           name: ring-shots
           path: ring-shots/
           if-no-files-found: ignore
+
+  gnome-50:
+    # Ubuntu's runners have GNOME 46; Fedora 44 has GNOME 50, which is what
+    # Ubuntu 26.04 ships.
+    name: GNOME extension on GNOME 50 (headless shell)
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GNOME Shell
+        run: dnf install -y -q gnome-shell gjs zenity dbus-daemon glib2 mesa-dri-drivers procps-ng
+      - name: Start a system bus
+        run: mkdir -p /run/dbus && dbus-daemon --system --fork
+      - name: Headless GNOME Shell test
+        run: gnome-shell --version && OUT=ring-shots-50 gnome-extension/tests/headless.sh
+      - name: Keep the ring screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ring-shots-50
+          path: ring-shots-50/
+          if-no-files-found: ignore

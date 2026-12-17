@@ -130,10 +130,16 @@ sleep 0.4
 emit PinRing '[]'
 sleep 0.3
 read -r cx cy < <(centre)
-pointer_to $(( cx + 120 )) "$cy"
+pointer_to "$cx" "$cy"
+sleep 0.3
+shot ring-pinned-centre.png
+# A real mouse moves by steps, not jumps: move like one.
+evaljs "for (let i = 0; i < 12; i++) globalThis.hmPointer.notify_relative_motion(global.get_current_time() * 1000 + i * 8000, 10, 0); 'moved'" >/dev/null
 wait_for 3 grep -q '^hover 2$' "$log" || fail "no hover reported for the right slot"
-echo "ok: pinned ring lights the slot under the pointer"
+sleep 0.3
 shot ring-pinned.png
+cmp -s "$OUT/ring-pinned-centre.png" "$OUT/ring-pinned.png" && fail "the hovered slot didn't light up"
+echo "ok: pinned ring lights the slot under the pointer"
 click
 wait_for 3 grep -q '^pick 2$' "$log" || fail "click on the right slot wasn't picked"
 sleep 0.5
