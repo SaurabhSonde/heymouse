@@ -132,6 +132,12 @@
 @keyframes g-ripple { 0% { transform: scale(1); opacity: .7; } 60%,100% { transform: scale(2.4); opacity: 0; } }
 .g-ripple { transform-box: fill-box; transform-origin: center; animation: g-ripple 3.2s cubic-bezier(.2,.6,.3,1) infinite; }
 .g-ripple-2 { animation-delay: .2s; }
+/* Each part of the hero mouse moves only while its own label is lit: the
+   wheel's ribs for the main wheel, the ripple and the buzz for the thumb pad. */
+.hero-stage:not(.hp-0) .g-ribs { animation-play-state: paused; }
+.hero-stage .g-ripples { transition: opacity .3s ease-out; }
+.hero-stage:not(.hp-5) .g-ripples { opacity: 0; }
+.hero-stage:not(.hp-5) .g-buzz { animation: none; }
 @keyframes g-buzz { 0%,8%,100% { transform: translate(0,0); } 1% { transform: translate(-.8px,.3px); } 2.5% { transform: translate(.7px,-.3px); } 4% { transform: translate(-.4px,.2px); } 5.5% { transform: translate(.2px,0); } }
 .g-buzz { animation: g-buzz 3.2s linear infinite; }
 @keyframes g-blink { 50% { opacity: .25; } }

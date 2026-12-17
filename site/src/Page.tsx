@@ -26,6 +26,8 @@ type S = {
   auto?: number;
   sec?: string | null;
   part?: number;
+  /** Added to the auto-cycle, so it carries on from the last part hovered. */
+  partOff?: number;
   shotTab?: Scr;
   shotScr?: Scr;
   shotW?: number;
@@ -76,6 +78,8 @@ export class Page extends Component<object, S> {
   state: S = {};
   frame = createRef<HTMLIFrameElement>();
   private _iv?: ReturnType<typeof setInterval>;
+  /** When a hover last started or ended, so the cycle never jumps under the pointer. */
+  private _held = 0;
   private _t?: ReturnType<typeof setTimeout>;
   private _timers: ReturnType<typeof setTimeout>[] = [];
   private _io?: IntersectionObserver;
@@ -143,6 +147,8 @@ export class Page extends Component<object, S> {
     this._iv = setInterval(() => {
       if (document.hidden) return;
       if (this.state.calm) return;
+      const s0 = this.state;
+      if ((s0.part ?? -1) >= 0 || (s0.row ?? -1) >= 0 || Date.now() - this._held < 2800) return;
       this.setState((s) => ({ auto: (s.auto || 0) + 1 }));
     }, 2800);
     try {
@@ -337,15 +343,15 @@ export class Page extends Component<object, S> {
 
     // hero: parts of the mouse
     const part = st.part ?? -1;
-    const activePart = part >= 0 ? part : auto % 6;
+    const activePart = part >= 0 ? part : (auto + (st.partOff ?? 0)) % 6;
     const leads = PARTS.map((p, i) => {
       const on = i === activePart;
       const ex = p.side === "r" ? 596 : 284,
         hx = p.side === "r" ? 612 : 268;
       return {
         d: "M" + p.x + " " + p.y + "L" + ex + " " + p.ly + "H" + hx,
-        cls: "transition-[stroke-opacity] duration-500 " + (on ? "[stroke-opacity:.85]" : "[stroke-opacity:.16]"),
-        ring: on ? "g-dot" : "opacity-0",
+        cls: "transition-[stroke-opacity] duration-300 ease-out " + (on ? "[stroke-opacity:.85]" : "[stroke-opacity:.16]"),
+        ring: "transition-opacity duration-300 ease-out " + (on ? "opacity-100" : "opacity-0"),
         x: p.x,
         y: p.y,
       };
@@ -357,13 +363,21 @@ export class Page extends Component<object, S> {
         note: p.note,
         pos: { [p.side === "r" ? "left" : "right"]: "69.5%", top: ((p.ly / 520) * 100).toFixed(2) + "%" },
         cls:
-          "pointer-events-auto absolute w-[210px] -translate-y-1/2 rounded-[10px] px-2.5 py-1.5 outline-none transition-[opacity,background-color] duration-500 focus-visible:bg-white " +
+          "pointer-events-auto absolute w-[210px] -translate-y-1/2 rounded-[10px] px-2.5 py-1 outline-none transition-[opacity,background-color] duration-300 ease-out focus-visible:bg-white " +
           (p.side === "l" ? "text-right " : "text-left ") +
           (on ? "opacity-100" : "opacity-40 hover:opacity-100"),
         mcls: "flex items-start gap-3 px-4 py-3 transition-colors duration-500 " + (on ? "bg-white" : "bg-white/70"),
         mdot: "mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-500 " + (on ? "bg-accent" : "bg-ink/15"),
-        enter: () => this.setState({ part: i }),
-        leave: () => this.setState({ part: -1 }),
+        enter: () => {
+          this._held = Date.now();
+          this.setState({ part: i });
+        },
+        // Leaving a label keeps it lit and lets the cycle go on from it, so
+        // moving between labels never flashes another part.
+        leave: () => {
+          this._held = Date.now();
+          this.setState((s) => ({ part: -1, partOff: (((i - ((s.auto || 0) % 6)) % 6) + 6) % 6 }));
+        },
       };
     });
     const sec = st.sec || null;
@@ -610,8 +624,14 @@ export class Page extends Component<object, S> {
       badge:
         "grid h-6 w-6 shrink-0 place-items-center rounded-full font-mono text-[11px] transition-colors duration-300 " +
         (i === activeRow ? (i === 3 ? "bg-accent text-white" : "bg-ink text-white") : "bg-canvas text-sub"),
-      enter: () => this.setState({ row: i }),
-      leave: () => this.setState({ row: -1 }),
+      enter: () => {
+        this._held = Date.now();
+        this.setState({ row: i });
+      },
+      leave: () => {
+        this._held = Date.now();
+        this.setState({ row: -1 });
+      },
     }));
     const mk = CONTROLS.map((_, i) => ({
       c: "transition-[fill] duration-300 " + (i === activeRow ? (i === 3 ? "fill-accent" : "fill-ink") : "fill-white"),
@@ -745,6 +765,8 @@ export class Page extends Component<object, S> {
       copyAria: copied ? "Command copied" : "Copy install command",
       leads,
       labels,
+      hovering: part >= 0,
+      activePart,
       down,
       move,
       up,
@@ -870,12 +892,14 @@ export class Page extends Component<object, S> {
         </div>
 
         {/* product stage */}
-        <div className="hero-stage g-mouse relative mx-auto mt-12 max-w-[880px] sm:mt-16" style={{ animationDelay: '.3s' }}>
+        <div className={"hero-stage g-mouse relative mx-auto mt-12 max-w-[880px] sm:mt-16 hp-" + v.activePart} style={{ animationDelay: '.3s' }}>
           <svg viewBox="0 0 880 520" className="block h-auto w-full overflow-visible" aria-hidden="true">
             <defs><filter id="hero-blur" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="12"></feGaussianBlur></filter></defs>
             <ellipse cx="440" cy="496" rx="160" ry="13" fill="#000000" opacity=".14" filter="url(#hero-blur)" className="g-shadow"></ellipse>
           </svg>
-          <div className="g-float pointer-events-none absolute inset-0 will-change-transform">
+          {/* The dots, leader lines and labels float with the mouse, so each dot
+              stays on its button. */}
+          <div className={"g-float pointer-events-none absolute inset-0 will-change-transform" + (v.hovering ? " [animation-play-state:paused]" : "")}>
             <div className="g-buzz absolute inset-0 dark:brightness-[.9]">
               <svg viewBox="0 0 880 520" className="block h-full w-full overflow-visible" role="img" aria-label="Drawing of the mouse from above, with its buttons labelled">
                 <g transform="translate(260 20) scale(.9)">
@@ -883,25 +907,25 @@ export class Page extends Component<object, S> {
                 </g>
               </svg>
             </div>
-          </div>
-          <svg viewBox="0 0 880 520" className="pointer-events-none absolute inset-0 hidden h-full w-full overflow-visible text-ink md:block" aria-hidden="true">
-            <g fill="none">
-              {v.leads.map((l, i) => (
-                <g key={i}>
-                  <path d={l.d} stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" className={l.cls}></path>
-                  <circle cx={l.x} cy={l.y} r="9" fill="#FF5A1F" className={l.ring}></circle>
-                  <circle cx={l.x} cy={l.y} r="3.5" stroke="currentColor" className="fill-white" strokeWidth="1.5" vectorEffect="non-scaling-stroke"></circle>
-                </g>
-              ))}
-            </g>
-          </svg>
-          <div className="pointer-events-none absolute inset-0 hidden md:block">
-            {v.labels.map((b, b_i) => (<Fragment key={b_i}>
-              <button type="button" onMouseEnter={b.enter} onMouseLeave={b.leave} onFocus={b.enter} onBlur={b.leave} className={b.cls} style={b.pos}>
-                <span className="block text-[13.5px] font-medium tracking-[-0.01em]">{b.name}</span>
-                <span className="mt-0.5 block text-[12.5px] leading-[1.45] text-sub">{b.note}</span>
-              </button>
-            </Fragment>))}
+            <svg viewBox="0 0 880 520" className="pointer-events-none absolute inset-0 hidden h-full w-full overflow-visible text-ink md:block" aria-hidden="true">
+              <g fill="none">
+                {v.leads.map((l, i) => (
+                  <g key={i}>
+                    <path d={l.d} stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" className={l.cls}></path>
+                    <g className={l.ring}><circle cx={l.x} cy={l.y} r="9" fill="#FF5A1F" className="g-dot"></circle></g>
+                    <circle cx={l.x} cy={l.y} r="3.5" stroke="currentColor" className="fill-white" strokeWidth="1.5" vectorEffect="non-scaling-stroke"></circle>
+                  </g>
+                ))}
+              </g>
+            </svg>
+            <div className="pointer-events-none absolute inset-0 hidden md:block">
+              {v.labels.map((b, b_i) => (<Fragment key={b_i}>
+                <button type="button" onMouseEnter={b.enter} onMouseLeave={b.leave} onFocus={b.enter} onBlur={b.leave} className={b.cls} style={b.pos}>
+                  <span className="block text-[13.5px] font-medium tracking-[-0.01em]">{b.name}</span>
+                  <span className="mt-0.5 block text-[12.5px] leading-[1.45] text-sub">{b.note}</span>
+                </button>
+              </Fragment>))}
+            </div>
           </div>
         </div>
 
