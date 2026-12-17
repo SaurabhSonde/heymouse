@@ -11,18 +11,17 @@ const STEPS = [
   "Press the Easy-Switch button until the light for this computer glows.",
 ];
 
-function CheckRow({ label, ok, okText, badText }: { label: string; ok: boolean; okText: string; badText: string }) {
+type CheckState = "ok" | "idle" | "bad";
+
+function CheckRow({ label, state, text }: { label: string; state: CheckState; text: string }) {
   return (
     <div className="flex min-h-11 items-center justify-between gap-3 border-t border-line/6 py-2 text-body first:border-t-0">
       <span>{label}</span>
-      {ok ? (
-        <Badge variant="secondary">
-          <Icon name="check" />
-          {okText}
-        </Badge>
-      ) : (
-        <Badge variant="outline">{badText}</Badge>
-      )}
+      <Badge variant={state === "bad" ? "outline" : "secondary"}>
+        {state === "ok" && <Icon name="check" />}
+        {state === "bad" && <span className="size-1.5 rounded-full bg-acc" />}
+        {text}
+      </Badge>
     </div>
   );
 }
@@ -87,21 +86,23 @@ export function NoMouse({
           ))}
         </Card>
 
-        <div className="mt-3 px-1">
-          <CheckRow label="HeyMouse service" ok={running} okText="Running" badText="Not running" />
+        <Card className="mt-3 gap-0 px-4 py-1">
+          <CheckRow
+            label="HeyMouse service"
+            state={running ? "ok" : "bad"}
+            text={running ? "Running" : "Not running"}
+          />
           <CheckRow
             label="Permission to read the mouse"
-            ok={checks?.permission !== false}
-            okText={checks?.permission ? "Granted" : "Nothing to read yet"}
-            badText="Needs setup"
+            state={checks?.permission === false ? "bad" : checks?.permission ? "ok" : "idle"}
+            text={checks?.permission === false ? "Needs setup" : checks?.permission ? "Granted" : "Nothing to read yet"}
           />
           <CheckRow
             label="Receivers plugged in"
-            ok={receivers.length > 0}
-            okText={receivers.join(", ")}
-            badText="None found"
+            state={receivers.length > 0 ? "ok" : "idle"}
+            text={receivers.length > 0 ? receivers.join(", ") : "None found"}
           />
-        </div>
+        </Card>
 
         <div className="mt-5 flex flex-wrap gap-2">
           <Button onClick={() => void checkAgain()} disabled={looking}>

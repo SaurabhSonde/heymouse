@@ -19,10 +19,11 @@ export default function App() {
   const [screen, setScreen] = useState<ScreenId>("overview");
 
   // The window starts hidden and appears once the first read is drawn, so
-  // it never shows a half-built frame.
+  // it never shows a half-built frame. No requestAnimationFrame here: a hidden
+  // WebKitGTK window never paints, so the callback would never run.
   const ready = state.status !== "loading";
   useEffect(() => {
-    if (ready) requestAnimationFrame(() => void show());
+    if (ready) void show();
   }, [ready]);
 
   if (!ready) return null;

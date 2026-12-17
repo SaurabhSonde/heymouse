@@ -79,6 +79,8 @@
   --color-muted-foreground: rgb(var(--sub));
   --color-primary: rgb(var(--ink));
   --color-primary-foreground: rgb(var(--base));
+  --color-secondary: rgb(var(--ink) / 0.06);
+  --color-secondary-foreground: rgb(var(--ink));
   --color-accent: rgb(var(--ink) / 0.05);
   --color-accent-foreground: rgb(var(--ink));
   --color-popover: rgb(var(--card));
