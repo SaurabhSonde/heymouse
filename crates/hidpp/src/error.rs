@@ -101,6 +101,9 @@ pub enum Error {
     /// The mouse says this control cannot be diverted, so it cannot be
     /// remapped. Nothing was sent.
     NotDivertable(u16),
+    /// HeyMouse refused a value before sending it, because the mouse said it
+    /// doesn't support it. Nothing was sent.
+    Refused(&'static str),
     /// The reply was shorter or stranger than the protocol allows.
     UnexpectedReply(&'static str),
 }
@@ -115,6 +118,7 @@ impl fmt::Display for Error {
             Error::Hidpp10(code) => write!(f, "HID++ 1.0 error: {code:?}"),
             Error::FeatureNotSupported(id) => write!(f, "feature {id:#06x} is not supported"),
             Error::NotDivertable(cid) => write!(f, "control {cid:#06x} cannot be remapped"),
+            Error::Refused(why) => write!(f, "not sent: {why}"),
             Error::UnexpectedReply(why) => write!(f, "unexpected reply: {why}"),
         }
     }
