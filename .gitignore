@@ -8,3 +8,4 @@ ring-shots/
 /app/dist
 /app/src-tauri/target
 /app/src-tauri/gen
+/app-shots
