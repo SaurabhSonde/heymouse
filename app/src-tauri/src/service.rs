@@ -228,16 +228,20 @@ pub async fn play_haptic(bus: &Connection, pattern: &str) -> Result<(), Problem>
     Ok(())
 }
 
-/// The apps that came to the front lately and have no profile yet, for
-/// adding one.
-pub async fn recent_apps(bus: &Connection) -> Result<Vec<crate::apps::RecentApp>, Problem> {
+/// Every app with a launcher, for adding a profile: which already have
+/// one, and which came to the front lately.
+pub async fn installed_apps(bus: &Connection) -> Result<Vec<crate::apps::App>, Problem> {
     if !is_running(bus).await? {
         return Err(Problem("HeyMouse isn't running.".into()));
     }
     let daemon = DaemonProxy::new(bus).await?;
-    let ids = daemon.recent_apps().await?;
+    let recent = daemon.recent_apps().await.unwrap_or_default();
+    let source = daemon.get_focus().await.map(|f| f.0).unwrap_or_default();
     let config = read_config(&daemon).await?;
-    Ok(crate::apps::recent(&ids, &config))
+    // Reading a few hundred small files: off the async workers.
+    tauri::async_runtime::spawn_blocking(move || crate::apps::installed(&recent, &config, &source))
+        .await
+        .map_err(|e| Problem(format!("The app list couldn't be read: {e}")))
 }
 
 /// Sent to the window as `heymouse://button` when a diverted button on the

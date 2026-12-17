@@ -16,6 +16,7 @@ export function Sheet({
   description,
   footer,
   className,
+  initialFocus,
   children,
 }: {
   open: boolean;
@@ -24,6 +25,8 @@ export function Sheet({
   description?: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
+  /** What to focus when it opens, like a search field. */
+  initialFocus?: React.RefObject<HTMLElement | null>;
   children?: React.ReactNode;
 }) {
   return (
@@ -31,6 +34,7 @@ export function Sheet({
       <DialogPortal container={document.getElementById(WINDOW_ID)}>
         <DialogOverlay className="absolute inset-0 bg-[rgb(11_11_12/0.28)] duration-200 supports-backdrop-filter:backdrop-blur-[2px]" />
         <DialogPrimitive.Popup
+          initialFocus={initialFocus}
           className={cn(
             "absolute top-1/2 left-1/2 z-50 w-[448px] max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-3xl bg-card text-ink shadow-[0_0_0_1px_rgb(var(--line)/0.08),0_30px_80px_-20px_rgb(11_11_12/0.5)] outline-none",
             "duration-300 ease-(--ease-out-expo) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.98] data-open:slide-in-from-bottom-2",

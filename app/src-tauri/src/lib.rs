@@ -4,6 +4,7 @@
 mod apps;
 mod checks;
 mod edit;
+mod icons;
 mod prefs;
 mod presets;
 mod service;
@@ -72,11 +73,23 @@ async fn play_haptic(bus: State<'_, Bus>, pattern: String) -> Result<(), service
 }
 
 #[tauri::command]
-async fn recent_apps(bus: State<'_, Bus>) -> Result<Vec<apps::RecentApp>, service::Problem> {
+async fn installed_apps(bus: State<'_, Bus>) -> Result<Vec<apps::App>, service::Problem> {
+    // The icons come next, so read the themes meanwhile.
+    async_runtime::spawn_blocking(icons::warm);
     match &bus.0 {
-        Some(bus) => service::recent_apps(bus).await,
-        None => Ok(Vec::new()),
+        Some(bus) => service::installed_apps(bus).await,
+        None => Err(service::Problem::new("There's no session bus.")),
     }
+}
+
+/// A launcher's icon as a `data:` URL, or nothing when it has none we can
+/// draw.
+#[tauri::command]
+async fn app_icon(icon: String) -> Option<String> {
+    async_runtime::spawn_blocking(move || icons::data_url(&icon))
+        .await
+        .ok()
+        .flatten()
 }
 
 #[tauri::command]
@@ -235,7 +248,8 @@ pub fn run() {
             settings,
             edit,
             play_haptic,
-            recent_apps,
+            installed_apps,
+            app_icon,
             checks,
             open_bluetooth_settings,
             get_prefs,

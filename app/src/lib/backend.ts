@@ -106,13 +106,21 @@ export type Edit =
   /** Removes a profile; profiles that fell back to it fall back to its parent. */
   | { kind: "removeProfile"; profile: string };
 
-/** An app used on this computer lately that has no profile yet. */
-export type RecentApp = {
-  /** The app id or window class the profile will match. */
+/** An app with a launcher on this computer, for adding a profile. */
+export type InstalledApp = {
+  /** What a new profile for it matches: the id HeyMouse sees for its windows. */
   id: string;
+  /** The launcher's desktop file id, like `org.gnome.Ptyxis.desktop`. */
+  desktopId: string;
   name: string;
-  /** The preset the new profile starts with, if HeyMouse has one. */
+  /** The launcher's icon, to ask `appIcon` for. */
+  icon: string | null;
+  /** The preset a new profile starts with, if HeyMouse has one. */
   preset: string | null;
+  /** The profile that already covers it. */
+  profile: string | null;
+  /** Its place among the apps used lately, newest first. */
+  recent: number | null;
 };
 
 /** The settings app's own choices. */
@@ -147,8 +155,10 @@ export interface Backend {
   edit(edit: Edit): Promise<Settings>;
   openBluetoothSettings(): Promise<void>;
   playHaptic(pattern: HapticPattern): Promise<void>;
-  /** Apps used lately that have no profile yet, newest first. */
-  recentApps(): Promise<RecentApp[]>;
+  /** Every app with a launcher, by name. Rejects with a message for people. */
+  installedApps(): Promise<InstalledApp[]>;
+  /** A launcher's icon as a `data:` URL, or null when there's none to draw. */
+  appIcon(icon: string): Promise<string | null>;
   prefs(): Promise<Prefs>;
   /** Shows or hides the top bar icon, and keeps the choice. */
   setTray(on: boolean): Promise<Prefs>;
@@ -190,7 +200,8 @@ const app: Backend = {
   edit: (edit) => invoke<Settings>("edit", { edit }),
   openBluetoothSettings: () => invoke<void>("open_bluetooth_settings"),
   playHaptic: (pattern) => invoke<void>("play_haptic", { pattern }),
-  recentApps: () => invoke<RecentApp[]>("recent_apps"),
+  installedApps: () => invoke<InstalledApp[]>("installed_apps"),
+  appIcon: (icon) => invoke<string | null>("app_icon", { icon }),
   prefs: () => invoke<Prefs>("get_prefs"),
   setTray: (on) => invoke<Prefs>("set_tray", { on }),
   trayAvailable: () => invoke<boolean>("tray_available"),
@@ -226,11 +237,65 @@ const demoSummary: Summary = {
   ],
 };
 
-let demoRecent: RecentApp[] = [
-  { id: "org.gnome.Ptyxis", name: "Terminal", preset: "Terminal" },
-  { id: "slack", name: "Slack", preset: "Slack" },
-  { id: "md.obsidian.Obsidian", name: "Obsidian", preset: null },
+// Launchers as on a fresh Ubuntu with a few apps added, for the add list.
+const demoLaunchers: [string, string, string?][] = [
+  ["org.gnome.Ptyxis", "Terminal", "Terminal"],
+  ["slack_slack", "Slack", "Slack"],
+  ["md.obsidian.Obsidian", "Obsidian"],
+  ["code", "Visual Studio Code", "VS Code"],
+  ["firefox_firefox", "Firefox", "Browser"],
+  ["google-chrome", "Google Chrome", "Browser"],
+  ["org.gnome.Nautilus", "Files"],
+  ["org.gnome.TextEditor", "Text Editor"],
+  ["org.gnome.Calculator", "Calculator"],
+  ["org.gnome.Calendar", "Calendar"],
+  ["org.gnome.Settings", "Settings"],
+  ["org.gnome.Software", "App Center"],
+  ["org.gnome.Characters", "Characters"],
+  ["org.gnome.clocks", "Clocks"],
+  ["org.gnome.Loupe", "Image Viewer"],
+  ["org.gnome.Papers", "Document Viewer"],
+  ["org.gnome.Snapshot", "Camera"],
+  ["org.gnome.baobab", "Disk Usage Analyzer"],
+  ["org.gnome.DiskUtility", "Disks"],
+  ["org.gnome.SystemMonitor", "System Monitor"],
+  ["org.gnome.Weather", "Weather"],
+  ["libreoffice-writer", "LibreOffice Writer"],
+  ["libreoffice-calc", "LibreOffice Calc"],
+  ["libreoffice-impress", "LibreOffice Impress"],
+  ["thunderbird_thunderbird", "Thunderbird Mail"],
+  ["org.gimp.GIMP", "GNU Image Manipulation Program"],
+  ["org.inkscape.Inkscape", "Inkscape"],
+  ["org.videolan.VLC", "VLC media player"],
+  ["spotify_spotify", "Spotify"],
+  ["com.discordapp.Discord", "Discord"],
+  ["docker-desktop", "Docker Desktop"],
+  ["org.remmina.Remmina", "Remmina"],
+  ["org.gnome.seahorse.Application", "Passwords and Keys"],
+  ["yelp", "Help"],
 ];
+const demoRecentIds = ["org.gnome.Ptyxis", "code", "slack_slack", "md.obsidian.Obsidian", "firefox_firefox"];
+
+function demoApps(s: Settings): InstalledApp[] {
+  // As the service matches: lower-cased, on the whole id or its last dotted part.
+  const last = (x: string) => x.split(".").pop()!;
+  const fits = (a: string, b: string) => a === b || last(a) === b || last(b) === a;
+  const covered = (id: string) =>
+    Object.entries(s.config.profiles).find(
+      ([, p]) => p.kind === "app" && !!p.match && fits(p.match.toLowerCase(), id.toLowerCase()),
+    )?.[0] ?? null;
+  return demoLaunchers
+    .map(([id, name, preset]) => ({
+      id,
+      desktopId: `${id}.desktop`,
+      name,
+      icon: null,
+      preset: preset ?? null,
+      profile: covered(id),
+      recent: demoRecentIds.includes(id) ? demoRecentIds.indexOf(id) : null,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 
 // Made by `cargo run --example demo_settings` in src-tauri.
 let demoSettings = demoSettingsJson as unknown as Settings;
@@ -243,7 +308,6 @@ function demoEdit(s: Settings, e: Edit): Settings {
     let id = base;
     for (let n = 2; next.config.profiles[id]; n++) id = `${base}-${n}`;
     next.config.profiles[id] = { name: e.name, kind: "app", match: e.match };
-    demoRecent = demoRecent.filter((a) => a.id !== e.match);
     return next;
   }
   if (e.kind === "removeProfile") {
@@ -297,7 +361,11 @@ function demo(): Backend {
     },
     openBluetoothSettings: async () => {},
     playHaptic: async () => {},
-    recentApps: async () => (running ? demoRecent : []),
+    installedApps: async () => {
+      if (!running) throw new Error("HeyMouse isn't running.");
+      return demoApps(demoSettings);
+    },
+    appIcon: async () => null,
     prefs: async () => demoPrefs,
     setTray: async (on) => (demoPrefs = { tray: on }),
     trayAvailable: async () => true,
