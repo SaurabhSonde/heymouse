@@ -14,9 +14,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use heymouse_actions::{
-    Action, Gesture, GestureSettings, GestureTracker, MouseButton, SwipeDirection,
+    Action, Gesture, GestureSettings, GestureTracker, MouseButton, RingSettings, RingTracker,
+    SwipeDirection, RING_SLOTS,
 };
-use heymouse_config::{Binding, ButtonSlot, Config, GestureSlot};
+use heymouse_config::{Binding, ButtonSlot, Config, GestureSlot, HapticPattern, RingSlot};
 use hidpp::features::reprog_controls::ButtonEdge;
 
 /// Control ids from the reprogrammable controls feature (0x1B04).
@@ -26,8 +27,9 @@ pub const BACK: u16 = 0x0053;
 pub const FORWARD: u16 = 0x0056;
 pub const GESTURE: u16 = 0x00C3;
 pub const MODE_SHIFT: u16 = 0x00C4;
-/// The MX Master 4's haptic panel. Not confirmed yet: it is only used if
-/// the mouse lists a divertable control with this id.
+/// The MX Master 4's haptic sense panel, under the thumb. Confirmed on
+/// Saurabh's MX Master 4 over Bluetooth: divertable, with raw movement.
+/// Only used if the mouse lists a divertable control with this id.
 pub const HAPTIC_PANEL: u16 = 0x01A0;
 
 /// The controls HeyMouse may divert. Left click isn't one of them.
@@ -97,15 +99,14 @@ pub fn wanted(config: &Config, id: &str) -> BTreeMap<u16, Binding> {
             if is_native(slot, binding) {
                 return None;
             }
-            // Wheel bindings mean nothing on a button. The action ring
-            // (#15) and switching profile by button aren't built yet, so a
-            // button bound to them keeps its normal job for now instead of
-            // doing nothing.
+            // Wheel bindings mean nothing on a button. Switching profile by
+            // button isn't built yet, so a button bound to it keeps its
+            // normal job for now instead of doing nothing.
             if matches!(
                 binding,
                 Binding::HorizontalScroll
                     | Binding::Zoom
-                    | Binding::Action(Action::OpenRing | Action::SwitchProfile(_))
+                    | Binding::Action(Action::SwitchProfile(_))
             ) {
                 return None;
             }
@@ -117,7 +118,10 @@ pub fn wanted(config: &Config, id: &str) -> BTreeMap<u16, Binding> {
 /// Whether a button bound to `binding` needs the mouse's movement while
 /// it is held.
 pub fn needs_movement(binding: &Binding) -> bool {
-    *binding == Binding::Gestures
+    matches!(
+        binding,
+        Binding::Gestures | Binding::Action(Action::OpenRing)
+    )
 }
 
 /// The next pointer speed in the cycle after `current`.
@@ -142,6 +146,16 @@ pub enum Output {
     ToggleScrollMode,
     /// Step to the next pointer speed.
     CycleDpi,
+    /// Draw the action ring at the pointer with these labels, one per
+    /// slot, clockwise from the top. An empty label is an empty slot.
+    ShowRing(Vec<String>),
+    /// Light this ring slot, or none when the pointer is back at the
+    /// centre.
+    HighlightRing(Option<usize>),
+    /// Close the ring. A lit slot shows as the one that ran.
+    HideRing,
+    /// Play this pattern on the mouse's haptic motor.
+    Haptic(HapticPattern),
 }
 
 fn gesture_slot(g: Gesture) -> GestureSlot {
@@ -163,6 +177,14 @@ pub struct Buttons {
     gesture_button: Option<u16>,
     /// Buttons whose action is held down.
     holding: BTreeSet<u16>,
+    /// What each ring slot does, clockwise from the top.
+    ring_slots: Vec<Option<Binding>>,
+    ring: RingTracker,
+    /// The button holding the ring open right now, if any.
+    ring_button: Option<u16>,
+    /// The tick to play as the ring opens and moves between slots, if the
+    /// settings want one.
+    ring_tick: Option<HapticPattern>,
 }
 
 impl Buttons {
@@ -173,6 +195,10 @@ impl Buttons {
             tracker: GestureTracker::new(GestureSettings::default()),
             gesture_button: None,
             holding: BTreeSet::new(),
+            ring_slots: Vec::new(),
+            ring: RingTracker::new(RingSettings::default()),
+            ring_button: None,
+            ring_tick: None,
         };
         b.load(config, profile);
         b
@@ -190,6 +216,29 @@ impl Buttons {
         .into_iter()
         .filter_map(|s| Some((s, config.gesture(profile, s)?.clone())))
         .collect();
+        self.ring_slots = RingSlot::ALL
+            .iter()
+            .map(|&s| config.ring(profile, s).cloned())
+            .collect();
+        let tick = config.haptics.events.ring;
+        self.ring_tick = tick.on.then_some(tick.pattern);
+    }
+
+    /// The ring's labels for the overlay, one per slot. A slot that does
+    /// nothing is left empty.
+    pub fn ring_labels(&self) -> Vec<String> {
+        (0..RING_SLOTS)
+            .map(|i| match self.ring_slots.get(i) {
+                Some(Some(b)) if *b != Binding::Action(Action::Nothing) => b.label(),
+                _ => String::new(),
+            })
+            .collect()
+    }
+
+    /// Whether the action ring is open.
+    #[cfg(test)]
+    pub fn ring_open(&self) -> bool {
+        self.ring_button.is_some()
     }
 
     /// What each button the profile changes does.
@@ -209,10 +258,17 @@ impl Buttons {
     pub fn release_all(&mut self) -> Vec<Output> {
         self.tracker.cancel();
         self.gesture_button = None;
-        std::mem::take(&mut self.holding)
+        let mut out: Vec<Output> = std::mem::take(&mut self.holding)
             .into_iter()
             .map(Output::Release)
-            .collect()
+            .collect();
+        if self.ring_button.take().is_some() {
+            // Closed without running anything.
+            self.ring.cancel();
+            out.push(Output::HighlightRing(None));
+            out.push(Output::HideRing);
+        }
+        out
     }
 
     /// A one-shot binding, from a gesture.
@@ -229,14 +285,44 @@ impl Buttons {
         self.fire(self.gestures.get(&gesture_slot(g)))
     }
 
+    fn busy(&self) -> bool {
+        self.gesture_button.is_some() || self.ring_button.is_some()
+    }
+
+    fn open_ring(&mut self, cid: u16) -> Vec<Output> {
+        self.ring_button = Some(cid);
+        self.ring.open();
+        let mut out = vec![Output::ShowRing(self.ring_labels())];
+        out.extend(self.ring_tick.map(Output::Haptic));
+        out
+    }
+
+    fn close_ring(&mut self) -> Vec<Output> {
+        self.ring_button = None;
+        let picked = self.ring.release();
+        let mut out = vec![Output::HideRing];
+        if let Some(slot) = picked {
+            let binding = self.ring_slots.get(slot).and_then(Option::as_ref);
+            // A slot can't open the ring again: it is closing.
+            if binding != Some(&Binding::Action(Action::OpenRing)) {
+                out.extend(self.fire(binding));
+            }
+        }
+        out
+    }
+
     pub fn edge(&mut self, edge: ButtonEdge) -> Vec<Output> {
         match edge {
             ButtonEdge::Pressed(cid) => match self.bindings.get(&cid) {
+                // One ring or gesture at a time; a second button bound to
+                // either does nothing while the first is held.
+                Some(Binding::Action(Action::OpenRing)) if !self.busy() => self.open_ring(cid),
+                Some(Binding::Action(Action::OpenRing)) => Vec::new(),
                 Some(Binding::Action(a)) => {
                     self.holding.insert(cid);
                     vec![Output::Press(cid, a.clone())]
                 }
-                Some(Binding::Gestures) if self.gesture_button.is_none() => {
+                Some(Binding::Gestures) if !self.busy() => {
                     self.gesture_button = Some(cid);
                     self.tracker.press();
                     Vec::new()
@@ -246,6 +332,9 @@ impl Buttons {
                 _ => Vec::new(),
             },
             ButtonEdge::Released(cid) => {
+                if self.ring_button == Some(cid) {
+                    return self.close_ring();
+                }
                 if self.gesture_button == Some(cid) {
                     self.gesture_button = None;
                     return match self.tracker.release() {
@@ -264,6 +353,19 @@ impl Buttons {
 
     /// Movement while a button that needs it is held.
     pub fn motion(&mut self, dx: i16, dy: i16) -> Vec<Output> {
+        if self.ring_button.is_some() {
+            return match self.ring.motion(dx, dy) {
+                Some(slot) => {
+                    let mut out = vec![Output::HighlightRing(slot)];
+                    // A tick for each slot entered, none for the centre.
+                    if slot.is_some() {
+                        out.extend(self.ring_tick.map(Output::Haptic));
+                    }
+                    out
+                }
+                None => Vec::new(),
+            };
+        }
         match self.tracker.motion(dx, dy) {
             Some(g) => self.finish_gesture(g),
             None => Vec::new(),
@@ -309,10 +411,15 @@ mod tests {
     fn defaults_divert_only_the_gesture_button() {
         let c = config("");
         let w = wanted(&c, ALL_APPS);
-        // The haptic panel opens the ring, which isn't built yet (#15).
-        assert_eq!(w.keys().copied().collect::<Vec<_>>(), [GESTURE]);
+        assert_eq!(
+            w.keys().copied().collect::<Vec<_>>(),
+            [GESTURE, HAPTIC_PANEL]
+        );
         assert_eq!(w[&GESTURE], Binding::Gestures);
         assert!(needs_movement(&w[&GESTURE]));
+        // The haptic panel opens the ring, which follows the mouse too.
+        assert_eq!(w[&HAPTIC_PANEL], Binding::Action(Action::OpenRing));
+        assert!(needs_movement(&w[&HAPTIC_PANEL]));
     }
 
     #[test]
@@ -420,6 +527,105 @@ buttons = { back = "key:Alt+Left" }
             b.edge(Pressed(BACK)),
             [Output::Press(BACK, "key:Alt+Left".parse().unwrap())]
         );
+    }
+
+    fn tick() -> Output {
+        Output::Haptic(HapticPattern::Tick)
+    }
+
+    #[test]
+    fn the_ring_opens_picks_and_runs_on_release() {
+        let c = config("");
+        let mut b = Buttons::new(&c, ALL_APPS);
+        let labels = b.ring_labels();
+        assert_eq!(labels[0], "Show all windows");
+        assert_eq!(labels[1], "Screenshot");
+        assert_eq!(labels[3], "Play or pause");
+        assert_eq!(labels[4], "Mute microphone");
+        assert_eq!(labels[5], "Copy");
+        assert_eq!(labels.len(), 8);
+
+        assert_eq!(
+            b.edge(Pressed(HAPTIC_PANEL)),
+            [Output::ShowRing(labels), tick()]
+        );
+        assert!(b.ring_open());
+        // Down and to the right: slot 3, play or pause. One tick.
+        let moved: Vec<_> = (0..20).flat_map(|_| b.motion(7, 7)).collect();
+        assert_eq!(moved, [Output::HighlightRing(Some(3)), tick()]);
+        // The gesture button does nothing while the ring is open.
+        assert_eq!(b.edge(Pressed(GESTURE)), []);
+        assert_eq!(b.motion(1, 1), []);
+        assert_eq!(b.edge(Released(GESTURE)), []);
+        assert_eq!(
+            b.edge(Released(HAPTIC_PANEL)),
+            [
+                Output::HideRing,
+                Output::Tap("media:play-pause".parse().unwrap())
+            ]
+        );
+        assert!(!b.ring_open());
+        // Movement after the ring closed is a no-op.
+        assert_eq!(b.motion(0, -500), []);
+    }
+
+    #[test]
+    fn letting_go_at_the_centre_runs_nothing() {
+        let c = config("");
+        let mut b = Buttons::new(&c, ALL_APPS);
+        b.edge(Pressed(HAPTIC_PANEL));
+        let moved: Vec<_> = (0..10).flat_map(|_| b.motion(0, -10)).collect();
+        assert_eq!(moved, [Output::HighlightRing(Some(0)), tick()]);
+        // Back to the centre: unlit, no tick.
+        let back: Vec<_> = (0..10).flat_map(|_| b.motion(0, 10)).collect();
+        assert_eq!(back, [Output::HighlightRing(None)]);
+        assert_eq!(b.edge(Released(HAPTIC_PANEL)), [Output::HideRing]);
+    }
+
+    #[test]
+    fn the_ring_follows_the_profile_and_haptic_settings() {
+        let c = config(
+            r#"
+[haptics.events.ring]
+on = false
+pattern = "tick"
+
+[profiles.all]
+name = "All apps"
+kind = "all"
+buttons = { gesture = "ring", haptic-panel = "none" }
+ring = { up = "key:Ctrl+Alt+M", right = "none", left = "ring" }
+"#,
+        );
+        let w = wanted(&c, ALL_APPS);
+        assert_eq!(w[&GESTURE], Binding::Action(Action::OpenRing));
+        assert!(!w.contains_key(&HAPTIC_PANEL));
+        let mut b = Buttons::new(&c, ALL_APPS);
+        let labels = b.ring_labels();
+        assert_eq!(labels[0], "Ctrl+Alt+M");
+        // "none" shows as an empty slot, and so does a slot this All apps
+        // leaves out.
+        assert_eq!(labels[2], "");
+        assert_eq!(labels[1], "");
+        // Haptics off for the ring: no ticks.
+        assert_eq!(b.edge(Pressed(GESTURE)), [Output::ShowRing(labels)]);
+        let moved: Vec<_> = (0..10).flat_map(|_| b.motion(-10, 0)).collect();
+        assert_eq!(moved, [Output::HighlightRing(Some(6))]);
+        // A slot bound to the ring itself just closes it.
+        assert_eq!(b.edge(Released(GESTURE)), [Output::HideRing]);
+    }
+
+    #[test]
+    fn switching_profile_closes_an_open_ring() {
+        let c = config("");
+        let mut b = Buttons::new(&c, ALL_APPS);
+        b.edge(Pressed(HAPTIC_PANEL));
+        b.motion(0, -100);
+        assert_eq!(
+            b.set_profile(&c, ALL_APPS),
+            [Output::HighlightRing(None), Output::HideRing]
+        );
+        assert_eq!(b.edge(Released(HAPTIC_PANEL)), []);
     }
 
     #[test]

@@ -9,8 +9,9 @@
 use std::collections::BTreeMap;
 
 use heymouse_actions::{spawn_command, Effect, InputSink, Runner};
-use heymouse_config::{Binding, Config};
+use heymouse_config::{Binding, Config, HapticPattern};
 use hidpp::feature_ids::REPROG_CONTROLS_V4;
+use hidpp::features::haptics::{HapticCapabilities, HapticPlayer, Waveform};
 use hidpp::features::reprog_controls::{
     control_name, ButtonEdge, ControlEvent, ControlInfo, HeldTracker,
 };
@@ -35,6 +36,8 @@ pub struct SlotButtons {
     diverted: BTreeMap<u16, bool>,
     held: HeldTracker,
     engine: Buttons,
+    /// The haptic motor, for the ring's ticks.
+    pub haptics: HapticTicker,
 }
 
 impl SlotButtons {
@@ -68,6 +71,7 @@ impl SlotButtons {
             diverted,
             held: HeldTracker::new(),
             engine: Buttons::new(config, profile),
+            haptics: HapticTicker::default(),
         }))
     }
 
@@ -165,16 +169,119 @@ impl SlotButtons {
     }
 }
 
+/// What the ring overlay should do, for the GNOME extension. The service
+/// sends these over D-Bus at the end of each turn, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RingSignal {
+    Show(Vec<String>),
+    /// A slot to light, or -1 for none.
+    Highlight(i32),
+    Hide,
+}
+
+/// Turns a ring output into its signal, if it is one.
+pub fn ring_signal(out: &Output) -> Option<RingSignal> {
+    Some(match out {
+        Output::ShowRing(labels) => RingSignal::Show(labels.clone()),
+        Output::HighlightRing(slot) => {
+            RingSignal::Highlight(slot.and_then(|s| i32::try_from(s).ok()).unwrap_or(-1))
+        }
+        Output::HideRing => RingSignal::Hide,
+        _ => return None,
+    })
+}
+
+/// The mouse's built-in waveforms to try for each pattern the settings
+/// offer, best first. The first one the mouse lists is played.
+fn waveforms(pattern: HapticPattern) -> &'static [Waveform] {
+    use Waveform as W;
+    match pattern {
+        HapticPattern::Tick => &[W::SubtleCollision, W::SharpStateChange, W::DampStateChange],
+        HapticPattern::DoubleTick => &[W::SharpCollision, W::SharpStateChange],
+        HapticPattern::Bump => &[W::DampCollision, W::DampStateChange],
+        HapticPattern::Buzz => &[W::Square, W::AngryAlert],
+        HapticPattern::RampUp => &[W::Wave, W::Completed],
+        HapticPattern::Heartbeat => &[W::Knock, W::HappyAlert],
+    }
+}
+
+/// The waveform to play for `pattern` on a mouse that can play `caps`.
+pub fn waveform_for(pattern: HapticPattern, caps: HapticCapabilities) -> Option<Waveform> {
+    waveforms(pattern)
+        .iter()
+        .copied()
+        .find(|w| caps.supports(*w))
+}
+
+/// Plays the ring's ticks on one mouse. What the mouse can play is read on
+/// the first tick and kept, so later ticks are one request each. If the
+/// mouse has no haptics, or a tick fails, ticks stop until the mouse
+/// reconnects, with one line in the log, so a flick never floods it.
+#[derive(Debug, Default)]
+pub struct HapticTicker {
+    state: TickerState,
+}
+
+#[derive(Debug, Default)]
+enum TickerState {
+    #[default]
+    Unread,
+    Ready(HapticPlayer),
+    Off,
+}
+
+impl HapticTicker {
+    /// Plays `pattern`. Returns a line to log when ticks stop.
+    pub fn play<T: Transport>(
+        &mut self,
+        dev: &mut Device<T>,
+        pattern: HapticPattern,
+    ) -> Option<String> {
+        if let TickerState::Unread = self.state {
+            match dev.haptic_player() {
+                Ok(p) => self.state = TickerState::Ready(p),
+                Err(e) => {
+                    self.state = TickerState::Off;
+                    return Some(format!("no haptic ticks on this mouse: {e}"));
+                }
+            }
+        }
+        let TickerState::Ready(player) = self.state else {
+            return None;
+        };
+        let Some(w) = waveform_for(pattern, player.capabilities()) else {
+            self.state = TickerState::Off;
+            return Some("no haptic ticks: the mouse has none of the waveforms for it".into());
+        };
+        match dev.play_haptic_with(&player, w) {
+            Ok(()) => None,
+            Err(e) => {
+                self.state = TickerState::Off;
+                Some(format!(
+                    "haptic tick failed: {e}; no more ticks until the mouse reconnects"
+                ))
+            }
+        }
+    }
+}
+
 /// Does what the buttons asked. Input goes to `runner` when there is one;
-/// wheel and speed changes go to the mouse. Returns a line for each thing
-/// worth logging.
+/// wheel and speed changes and haptic ticks go to the mouse; ring changes
+/// are added to `ring` for the service to send. Returns a line for each
+/// thing worth logging.
 pub fn run_outputs<T: Transport, S: InputSink>(
     outputs: Vec<Output>,
     dev: &mut Device<T>,
     mut runner: Option<&mut Runner<S>>,
+    haptics: &mut HapticTicker,
+    ring: &mut Vec<RingSignal>,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     for out in outputs {
+        if let Some(signal) = ring_signal(&out) {
+            ring.push(signal);
+            continue;
+        }
         let sent = match (&out, runner.as_deref_mut()) {
             (Output::Press(cid, a), Some(r)) => r.press(*cid, a).map(Some),
             (Output::Release(cid), Some(r)) => r.release(*cid).map(|()| None),
@@ -188,6 +295,12 @@ pub fn run_outputs<T: Transport, S: InputSink>(
                 lines.push(cycle_dpi(dev));
                 Ok(None)
             }
+            (Output::Haptic(p), _) => {
+                lines.extend(haptics.play(dev, *p));
+                Ok(None)
+            }
+            // Taken out above.
+            (Output::ShowRing(_) | Output::HighlightRing(_) | Output::HideRing, _) => Ok(None),
         };
         match sent {
             Ok(Some(Some(effect))) => lines.extend(effect_line(effect)),
@@ -209,8 +322,9 @@ fn effect_line(effect: Effect) -> Option<String> {
         Effect::SwitchProfile(p) => {
             format!("switching to profile \"{p}\" by button isn't supported yet")
         }
-        // The ring arrives with #15.
-        Effect::OpenRing => "action ring: not built yet".to_string(),
+        // The ring is opened by holding a button, not by a tap; a ring slot
+        // can't open the ring again.
+        Effect::OpenRing => return None,
     })
 }
 
@@ -380,7 +494,15 @@ mod tests {
         assert!(b.report(&event(&[0x23, 0x00, 0xC3])).is_none());
 
         let mut runner = Runner::new(RecordingSink::default());
-        let lines = run_outputs(outputs, &mut dev, Some(&mut runner));
+        let mut ring = Vec::new();
+        let lines = run_outputs(
+            outputs,
+            &mut dev,
+            Some(&mut runner),
+            &mut HapticTicker::default(),
+            &mut ring,
+        );
+        assert!(ring.is_empty());
         assert!(lines.is_empty());
         // Super down, A down, A up, Super up, each with a sync.
         assert!(!runner.sink().frames.is_empty());

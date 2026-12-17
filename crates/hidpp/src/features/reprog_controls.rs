@@ -239,7 +239,7 @@ pub fn control_name(cid: u16) -> Option<&'static str> {
         0x00C3 => "Gesture button",
         0x00C4 => "SmartShift (wheel mode)",
         0x00D7 => "Virtual gesture button",
-        0x01A0 => "Haptic sense button (unconfirmed)",
+        0x01A0 => "Haptic sense button",
         _ => return None,
     })
 }

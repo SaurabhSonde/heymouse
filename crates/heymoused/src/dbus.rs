@@ -41,6 +41,7 @@ use zbus::blocking::connection;
 use zbus::fdo::{self, RequestNameFlags, RequestNameReply};
 use zbus::object_server::SignalEmitter;
 
+use crate::mouse_buttons::RingSignal;
 use crate::shared::{ActiveProfile, Focus, Shared};
 
 pub const NAME: &str = "app.heymouse.Daemon1";
@@ -262,6 +263,15 @@ impl Bus {
 
     pub fn button_pressed(&self, device: &str, control: u16, pressed: bool) {
         self.emit("ButtonPressed", &(device, control, pressed));
+    }
+
+    /// Tells the GNOME extension what to draw for the action ring.
+    pub fn ring(&self, signal: &RingSignal) {
+        match signal {
+            RingSignal::Show(labels) => self.emit("ShowRing", &(labels.clone(),)),
+            RingSignal::Highlight(slot) => self.emit("HighlightRingSlot", &(*slot,)),
+            RingSignal::Hide => self.emit("HideRing", &()),
+        }
     }
 
     pub fn focus_changed(&self, focus: &Focus) {
