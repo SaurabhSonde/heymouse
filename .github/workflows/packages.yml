@@ -2,7 +2,8 @@ name: Packages
 
 # Builds the .deb and .rpm, installs each on a clean Ubuntu and Fedora, and
 # on a version tag (v0.1.0) puts them on a draft GitHub release for a
-# person to look over and publish.
+# person to look over and publish. A beta version (below 1.0.0, or with a
+# suffix such as 1.2.0-beta.1) is marked as a pre-release.
 on:
   push:
     tags: ["v*"]
@@ -146,4 +147,16 @@ jobs:
       - name: Draft a release with the packages
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" packages/* --draft --generate-notes --title "HeyMouse ${GITHUB_REF_NAME#v}"
+        # A version below 1.0.0 (0.1.0) or with a pre-release suffix
+        # (1.2.0-beta.1) is a beta: its release is marked as a pre-release and
+        # titled "beta". A plain 1.0.0 or later is a normal release. The app
+        # and the landing page follow the same rule (packaging/README.md).
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          beta=()
+          title="HeyMouse $version"
+          if [ "${version%%.*}" -lt 1 ] || [[ "$version" == *-* ]]; then
+            beta=(--prerelease)
+            title="$title beta"
+          fi
+          gh release create "$GITHUB_REF_NAME" packages/* --draft "${beta[@]}" --generate-notes --title "$title"

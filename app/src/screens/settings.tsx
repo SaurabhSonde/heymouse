@@ -9,6 +9,7 @@ import { Status, type Tone } from "@/components/status";
 import { Toggle } from "@/components/toggle";
 import { Button } from "@/components/ui/button";
 import { backend, type Desktop, type LoginStart, type Prefs, type Snapshot } from "@/lib/backend";
+import { stageOf } from "@/lib/release";
 import type { ThemePref } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -318,7 +319,7 @@ export function Settings({
       title="Updates"
       aside={
         <span className="text-meta text-faint tabular-nums">
-          {version ? `HeyMouse ${version}` : "HeyMouse isn't running"}
+          {version ? `HeyMouse ${version}${stageOf(version) ? ` ${stageOf(version).toLowerCase()}` : ""}` : "HeyMouse isn't running"}
         </span>
       }
     >
