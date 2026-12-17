@@ -4,10 +4,12 @@
 //! virtual keyboard and mouse.
 //!
 //! Left, right and middle click are left alone so the mouse stays usable.
-//! Every diverted button is given back on Ctrl+C, after the time limit, or
-//! on any error. If the process is killed hard, the mouse drops the
-//! diversion by itself the next time it sleeps or reconnects, because
-//! HeyMouse only uses temporary diversion.
+//! Every diverted button is given back on Ctrl+C, when the terminal is
+//! closed, on `kill`, after the time limit, or on any error. Ctrl+Z can't
+//! pause it (see [`heymouse_actions::keep_running_when_paused`]), because a
+//! paused process would keep its keys held down. If the process is killed
+//! hard, the mouse drops the diversion by itself the next time it sleeps or
+//! reconnects, because HeyMouse only uses temporary diversion.
 
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -321,6 +323,9 @@ fn watch<T: Transport>(
         if let Err(e) = r.release_all() {
             eprintln!("could not release held keys: {e}");
         }
+    }
+    if heymouse_actions::ctrl_z_was_ignored() {
+        println!("A Ctrl+Z reached HeyMouse and was ignored, so no key was left held.");
     }
     println!("Giving the buttons back...");
     for c in &diverted {
