@@ -86,6 +86,7 @@ export class Page extends Component<object, S> {
   private _timers: ReturnType<typeof setTimeout>[] = [];
   private _io?: IntersectionObserver;
   private _frameIO?: IntersectionObserver;
+  private _frameWake?: () => void;
   private _shotRO?: ResizeObserver;
   private _mq?: MediaQueryList;
   private _onScheme?: (ev: MediaQueryListEvent) => void;
@@ -194,20 +195,27 @@ export class Page extends Component<object, S> {
       /* fixed size */
     }
     // The live preview is a whole app (about 180 kB of script), so it loads
-    // when its section comes within a screen or so, not with the page.
-    const near = () => this.setState({ frameOn: true });
+    // when its section is about to scroll into view, or as soon as the
+    // visitor scrolls, taps, clicks or types anywhere, whichever comes first.
+    // Either way it is ready well before anyone reaches it, but a page that
+    // is only opened doesn't pay for it up front.
+    const wake = ["scroll", "wheel", "pointerdown", "touchstart", "keydown"] as const;
+    const near = () => {
+      this._frameIO?.disconnect();
+      wake.forEach((ev) => window.removeEventListener(ev, near));
+      if (!this.state.frameOn) this.setState({ frameOn: true });
+    };
+    this._frameWake = near;
     const sec = document.getElementById("preview");
     if (sec && "IntersectionObserver" in window) {
       this._frameIO = new IntersectionObserver(
         (entries) => {
-          if (entries.some((en) => en.isIntersecting)) {
-            this._frameIO?.disconnect();
-            near();
-          }
+          if (entries.some((en) => en.isIntersecting)) near();
         },
-        { rootMargin: "100% 0px" },
+        { rootMargin: "25% 0px" },
       );
       this._frameIO.observe(sec);
+      wake.forEach((ev) => window.addEventListener(ev, near, { passive: true, once: true }));
     } else near();
     // the preview says which screen it shows, when you move around inside it
     this._onMessage = (ev: MessageEvent) => {
@@ -246,6 +254,8 @@ export class Page extends Component<object, S> {
     clearTimeout(this._t);
     this._io?.disconnect();
     this._frameIO?.disconnect();
+    const wake = this._frameWake;
+    if (wake) ["scroll", "wheel", "pointerdown", "touchstart", "keydown"].forEach((ev) => window.removeEventListener(ev, wake));
     if (this._top) window.removeEventListener("scroll", this._top);
     this._shotRO?.disconnect();
     if (this._shotMeasure) window.removeEventListener("resize", this._shotMeasure);
@@ -439,9 +449,9 @@ export class Page extends Component<object, S> {
     // Before the first measure (and when prerendering) assume a laptop.
     const stageW = st.shotW ?? 1024;
     const fit = stageW / 1304;
-    // On phones the window stays at half size and the stage scrolls sideways.
+    // The whole window always fits the stage, phones included (as in the design).
     const narrow = fit < 0.5;
-    const shotScale = Math.min(Math.max(fit, 0.5), 1);
+    const shotScale = Math.min(fit, 1);
     // A transform, not CSS zoom: browsers disagree on how zoom reaches into an
     // iframe, but a scaled box always lays the app out at 1304 x 824.
     const shotBox = { width: `${(1304 * shotScale).toFixed(2)}px`, height: `${(824 * shotScale).toFixed(2)}px`, borderRadius: `${(24 * shotScale).toFixed(2)}px` };
@@ -771,7 +781,7 @@ export class Page extends Component<object, S> {
       shotTabsScroll: () => this.shotFadeCheck(),
       shotTitle: SHOT_NOTES[shotScr][0],
       shotNote: SHOT_NOTES[shotScr][1],
-      stageCls: "shot-stage" + (narrow ? " is-narrow" : ""),
+      stageCls: "shot-stage",
       swipeCls: narrow ? "m-0 text-[12.5px] text-faint" : "hidden",
       frameSrc: st.frameOn ? st.frameSrc : undefined,
       rootCls,
@@ -1021,7 +1031,7 @@ export class Page extends Component<object, S> {
 
           <div className="shot-row shot-cap mt-4 px-1">
             <p className="m-0 max-w-[520px] text-[14px] leading-[1.55] text-sub" aria-live="polite"><span className="font-medium text-ink">{v.shotTitle}.</span> {v.shotNote}</p>
-            <p className={v.swipeCls}>Half size on phones: swipe sideways to see it all, or try it on a laptop.</p>
+            <p className={v.swipeCls}>Scaled to fit your phone. Try it on a laptop for full size.</p>
           </div>
         </div>
       </section>

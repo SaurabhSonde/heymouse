@@ -18,6 +18,11 @@ const config: NextConfig = {
   images: { unoptimized: true },
   env: { HM_VERSION: tauri.version, HM_RELEASE: release },
   poweredByHeader: false,
+  experimental: {
+    // The page's CSS goes into the HTML as a <style> tag, so the first paint
+    // doesn't wait on a separate CSS file.
+    inlineCss: true,
+  },
 };
 
 export default config;

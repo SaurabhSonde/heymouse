@@ -20,5 +20,7 @@ const run = (args) => {
 };
 // The app's own prebuild step makes a generated file its build needs.
 run(["run", "prebuild"]);
-run(["exec", "--", "vite", "build", "--base", "./", "--outDir", out, "--emptyOutDir"]);
+// A source map ships beside the script so browser tools can show the real
+// code. Browsers only fetch it when developer tools are open.
+run(["exec", "--", "vite", "build", "--base", "./", "--outDir", out, "--emptyOutDir", "--sourcemap"]);
 console.log("built the app preview into dist/app-preview");

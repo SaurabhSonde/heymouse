@@ -1,8 +1,6 @@
 /* HeyMouse landing page styles. Ported from the design's Tailwind 3 setup
    (tailwind.config.js + in.css) to Tailwind 4's CSS-first config. */
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
 
 /* Dark mode is a `dark` class: on <html> before the page starts (see the
    script in src/app/layout.tsx) and on the page's root div after. */
@@ -23,8 +21,8 @@
   --color-accent: #ff5a1f;
   /* The accent for small text, dark enough to read on the light page. */
   --color-accent-ink: rgb(var(--c-accent-ink));
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
@@ -118,7 +116,7 @@
 .fade-x { -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
 
 /* entrance */
-@keyframes g-fade { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes g-fade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .g-fade { animation: g-fade 1s cubic-bezier(.16,1,.3,1) both; }
 /* The headline and intro are the page's largest paint, so they show at once
    and only rise into place: a fade from 0 would hold back the first paint. */
@@ -126,7 +124,7 @@
 .g-rise { animation: g-rise .9s cubic-bezier(.16,1,.3,1) both; }
 @keyframes g-in { from { opacity: 0; } to { opacity: 1; } }
 .g-in { animation: g-in 1.2s ease both; }
-@keyframes g-mouse { from { opacity: 0; transform: translateY(24px) scale(.97); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes g-mouse { from { opacity: 0; transform: translateY(24px) scale(.97); } to { opacity: 1; transform: none; } }
 .g-mouse { animation: g-mouse 1.4s cubic-bezier(.16,1,.3,1) both; }
 @keyframes g-dash { to { stroke-dashoffset: 0; } }
 
@@ -186,8 +184,8 @@
 .g-num-b { display: inline-block; animation: g-num-b .22s ease-out; }
 
 /* profiles */
-@keyframes g-row-a { from { opacity: 0; transform: translateY(6px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
-@keyframes g-row-b { from { opacity: 0; transform: translateY(6px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes g-row-a { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes g-row-b { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .g-rows-a > li { animation: g-row-a .5s cubic-bezier(.16,1,.3,1) both; }
 .g-rows-b > li { animation: g-row-b .5s cubic-bezier(.16,1,.3,1) both; }
 .g-rows-a > li:nth-child(2), .g-rows-b > li:nth-child(2) { animation-delay: 50ms; }
@@ -206,7 +204,7 @@
 .g-check { stroke-dasharray: 1; animation: g-check .35s cubic-bezier(.6,0,.3,1) both; }
 
 /* scroll reveal where supported */
-@keyframes g-up { from { opacity: 0; transform: translateY(28px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes g-up { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
 @supports (animation-timeline: view()) {
   .g-root:not(.calm) .g-reveal { animation: g-up linear both; animation-timeline: view(); animation-range: entry 0% entry 50%; }
 }
@@ -257,8 +255,6 @@
 .shot-hi { width: 124px; transition: transform .5s cubic-bezier(.3,1.2,.4,1), opacity .3s ease; }
 .shot-stage { position: relative; padding: 8px; overflow: hidden; }
 /* Phones: the window stays at half size and the stage scrolls sideways. */
-.shot-stage.is-narrow { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-.shot-stage.is-narrow::-webkit-scrollbar { display: none; }
 .shot-zoom { position: relative; overflow: hidden; }
 /* The real settings app, in its demo mode. Its own page is see-through
    around the window, so the stage's grid shows at the corners. */
