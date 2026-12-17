@@ -220,7 +220,10 @@ echo "ok: opening and closing the ring reports no focus change"
 # swipe down does nothing.
 # Eval answers JSON, so the value comes back quoted: strip the quotes.
 overview() { evaljs "String(Main.overview.visible)" | cut -d"'" -f2 | tr -d '"'; }
-[ "$(overview)" = false ] || fail "the overview was already open ($(evaljs "String(Main.overview.visible)"))"
+# GNOME 50's headless shell can still be in its start-up overview here, so
+# leave it first.
+evaljs "Main.overview.hide(); 'hidden'" >/dev/null
+wait_for 3 sh -c "$(declare -f evaljs overview); [ \$(overview) = false ]" || fail "the overview wouldn't close before the test"
 emit Overview '[true]'
 wait_for 3 sh -c "$(declare -f evaljs overview); [ \$(overview) = true ]" || fail "Overview(true) didn't open the overview"
 echo "ok: the overview opens"
