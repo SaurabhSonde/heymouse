@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { DESCRIPTION, NAME, SHARE_DESCRIPTION, SITE_URL, TITLE } from "../site";
+import { geist, geistMono } from "../fonts";
 import "../styles.css";
 
 export const metadata: Metadata = {
@@ -50,7 +51,7 @@ const BOOT = `(function () {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     // The boot script changes <html>'s class and style before React starts.
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: BOOT }} />
       </head>
