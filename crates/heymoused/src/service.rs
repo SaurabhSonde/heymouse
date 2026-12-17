@@ -292,8 +292,12 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                     Err(e) => {
                         eprintln!("could not open {}: {e}", info.dev_path.display());
                         if e.kind() == std::io::ErrorKind::PermissionDenied {
+                            // Running as root would lose the session bus,
+                            // so point at a per-user grant instead.
                             eprintln!(
-                                "run with sudo for now; the packages will add a udev rule for this"
+                                "for now, allow it with: sudo setfacl -m u:$USER:rw {} \
+                                 (the packages will add a udev rule for this)",
+                                info.dev_path.display()
                             );
                         }
                     }
