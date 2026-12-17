@@ -16,12 +16,13 @@ import { Scroll } from "@/screens/scroll";
 import { Haptics } from "@/screens/haptics";
 import { Apps } from "@/screens/apps";
 import { Overview } from "@/screens/overview";
+import { Settings } from "@/screens/settings";
 
 const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [], activeProfile: "" };
 
 export default function App() {
   const { state, refresh, edit } = useService();
-  const { theme, toggle } = useTheme();
+  const { theme, pref, setPref, toggle } = useTheme();
   const [screen, setScreen] = useState<ScreenId>("overview");
   // What a link from another screen asked to open on arrival, such as the
   // button that opens the ring. The sidebar clears it.
@@ -113,6 +114,8 @@ export default function App() {
                 onEdit={edit}
                 onNavigate={go}
               />
+            ) : screen === "settings" ? (
+              <Settings snapshot={snapshot} themePref={pref} onThemePref={setPref} />
             ) : (
               <ComingNext key={screen} id={screen} />
             )}

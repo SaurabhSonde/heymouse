@@ -115,6 +115,23 @@ export type RecentApp = {
   preset: string | null;
 };
 
+/** The settings app's own choices. */
+export type Prefs = { tray: boolean };
+
+/** Whether the service starts at login. Only an installed service can be switched. */
+export type LoginStart = { available: boolean; enabled: boolean };
+
+/** The desktop, and who tells HeyMouse which app is in front. */
+export type Desktop = {
+  /** "wayland", "x11" or empty. */
+  session: string;
+  /** GNOME's version, or empty off GNOME. */
+  gnome: string;
+  extensionInstalled: boolean;
+  /** "gnome-shell", "x11" or empty when nobody has reported yet. */
+  focusSource: string;
+};
+
 export interface Backend {
   snapshot(): Promise<Snapshot>;
   checks(): Promise<Checks>;
@@ -128,6 +145,18 @@ export interface Backend {
   playHaptic(pattern: HapticPattern): Promise<void>;
   /** Apps used lately that have no profile yet, newest first. */
   recentApps(): Promise<RecentApp[]>;
+  prefs(): Promise<Prefs>;
+  /** Shows or hides the top bar icon, and keeps the choice. */
+  setTray(on: boolean): Promise<Prefs>;
+  /** False when this computer can't show a top bar icon. */
+  trayAvailable(): Promise<boolean>;
+  loginStart(): Promise<LoginStart>;
+  /** Rejects with a message for people when systemctl refuses. */
+  setLoginStart(on: boolean): Promise<LoginStart>;
+  desktop(): Promise<Desktop>;
+  /** Plain text for a bug report. */
+  deviceReport(): Promise<string>;
+  openPage(which: "source" | "releases"): Promise<void>;
   /** Calls back whenever the snapshot may have changed. Returns an unsubscribe. */
   onChanged(cb: () => void): () => void;
   onButton(cb: (e: ButtonEvent) => void): () => void;
@@ -155,6 +184,14 @@ const app: Backend = {
   openBluetoothSettings: () => invoke<void>("open_bluetooth_settings"),
   playHaptic: (pattern) => invoke<void>("play_haptic", { pattern }),
   recentApps: () => invoke<RecentApp[]>("recent_apps"),
+  prefs: () => invoke<Prefs>("get_prefs"),
+  setTray: (on) => invoke<Prefs>("set_tray", { on }),
+  trayAvailable: () => invoke<boolean>("tray_available"),
+  loginStart: () => invoke<LoginStart>("login_start"),
+  setLoginStart: (on) => invoke<LoginStart>("set_login_start", { on }),
+  desktop: () => invoke<Desktop>("desktop_info"),
+  deviceReport: () => invoke<string>("device_report"),
+  openPage: (which) => invoke<void>("open_page", { which }),
   onChanged: (cb) => subscribe<string>("heymouse://changed", () => cb()),
   onButton: (cb) => subscribe<ButtonEvent>("heymouse://button", cb),
 };
@@ -227,6 +264,9 @@ function demoEdit(s: Settings, e: Edit): Settings {
   return next;
 }
 
+let demoPrefs: Prefs = { tray: true };
+let demoLogin: LoginStart = { available: true, enabled: true };
+
 function demo(): Backend {
   const which = new URLSearchParams(location.search).get("demo") ?? "connected";
   const running = which !== "noservice";
@@ -249,6 +289,26 @@ function demo(): Backend {
     openBluetoothSettings: async () => {},
     playHaptic: async () => {},
     recentApps: async () => (running ? demoRecent : []),
+    prefs: async () => demoPrefs,
+    setTray: async (on) => (demoPrefs = { tray: on }),
+    trayAvailable: async () => true,
+    loginStart: async () => demoLogin,
+    setLoginStart: async (on) => (demoLogin = { available: true, enabled: on }),
+    desktop: async () => ({
+      session: "wayland",
+      gnome: "50.1",
+      extensionInstalled: true,
+      focusSource: running ? "gnome-shell" : "",
+    }),
+    deviceReport: async () =>
+      [
+        "HeyMouse app  0.1.0",
+        `Service       ${running ? "0.1.0" : "not running"}`,
+        "System        Ubuntu 25.10",
+        "Desktop       GNOME 50.1, wayland",
+        `Mouse         ${which === "connected" ? "MX Master 4 (Bluetooth, 85%)" : "none"}`,
+      ].join("\n") + "\n",
+    openPage: async () => {},
     onChanged: () => () => {},
     onButton: () => () => {},
   };

@@ -36,6 +36,8 @@ pub trait Daemon {
 
     fn recent_apps(&self) -> zbus::Result<Vec<String>>;
 
+    fn get_focus(&self) -> zbus::Result<(String, String, String)>;
+
     #[zbus(signal)]
     fn devices_changed(&self) -> zbus::Result<()>;
 
@@ -136,6 +138,18 @@ pub async fn snapshot(bus: &Connection) -> Result<Snapshot, Problem> {
         conflicts: daemon.conflicts().await.unwrap_or_default(),
         active_profile,
     })
+}
+
+/// Who tells the service which app is in front ("gnome-shell", "x11"), or
+/// an empty string when nobody has yet. Empty while the service is off.
+pub async fn focus_source(bus: &Connection) -> String {
+    if !is_running(bus).await.unwrap_or(false) {
+        return String::new();
+    }
+    match DaemonProxy::new(bus).await {
+        Ok(d) => d.get_focus().await.map(|f| f.0).unwrap_or_default(),
+        Err(_) => String::new(),
+    }
 }
 
 /// The service's settings summed up for the Overview, from the profile in
@@ -241,9 +255,16 @@ pub async fn forward_signals(app: AppHandle, bus: Connection) -> Result<(), Prob
     let mut config = daemon.receive_config_changed().await?;
     let mut profile = daemon.receive_active_profile_changed().await?;
     let mut buttons = daemon.receive_button_pressed().await?;
+    // The top bar menu's battery has no signal of its own: reread it every
+    // minute, and once now for its first lines.
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
 
     loop {
         let changed = tokio::select! {
+            _ = tick.tick() => {
+                crate::tray::refresh(&app, &bus).await;
+                continue;
+            }
             Some(_) = owner.next() => "service",
             Some(_) = devices.next() => "devices",
             Some(_) = config.next() => "config",
@@ -261,6 +282,7 @@ pub async fn forward_signals(app: AppHandle, bus: Connection) -> Result<(), Prob
             else => return Ok(()),
         };
         let _ = app.emit(CHANGED, changed);
+        crate::tray::refresh(&app, &bus).await;
     }
 }
 
