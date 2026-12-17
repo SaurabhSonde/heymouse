@@ -8,42 +8,21 @@
 use std::num::NonZeroU8;
 use std::process::ExitCode;
 
-use hidpp::discovery;
 use hidpp::features::haptics::{HapticStrength, Waveform};
 use hidpp::features::smartshift::{SmartShiftChange, WheelMode, ALWAYS_RATCHET};
 use hidpp::hidraw::Hidraw;
-use hidpp::probe::probe_slot;
 use hidpp::{Device, Error};
 
 type Dev<'a> = Device<&'a mut Hidraw>;
 
 /// Runs `f` on the first mouse found.
 fn with_first_mouse(f: impl FnOnce(&mut Dev<'_>) -> ExitCode) -> ExitCode {
-    let nodes = match discovery::scan() {
-        Ok(n) => n,
-        Err(e) => {
-            eprintln!("could not read /sys/class/hidraw: {e}");
-            return ExitCode::FAILURE;
-        }
+    let Some(mut mouse) = crate::find::first_mouse() else {
+        return ExitCode::FAILURE;
     };
-    for node in &nodes {
-        let Ok(mut hidraw) = Hidraw::open(&node.dev_path) else {
-            continue;
-        };
-        for index in node.device_indexes() {
-            let Ok(Some(summary)) = probe_slot(&mut hidraw, index, node.long_only()) else {
-                continue;
-            };
-            if !summary.kind.is_some_and(|k| k.is_pointer()) {
-                continue;
-            }
-            println!("{}", summary.name.as_deref().unwrap_or("Mouse"));
-            let mut dev = Device::new(&mut hidraw, index).with_long_only(node.long_only());
-            return f(&mut dev);
-        }
-    }
-    println!("No mouse found. Run `heymouse-cli list` to check.");
-    ExitCode::FAILURE
+    println!("{}", mouse.name());
+    let mut dev = Device::new(&mut mouse.hidraw, mouse.index).with_long_only(mouse.long_only);
+    f(&mut dev)
 }
 
 /// Prints a line for a setting, or why it isn't there.
