@@ -1,24 +1,30 @@
 //! HeyMouse background service.
 //!
-//! Runs as the logged-in user (never as root), owns the connection to the
+//! Runs as the logged-in user (never as root), as a systemd user service
+//! (`packaging/systemd/heymoused.service`). It owns the connection to the
 //! mouse and applies the user's settings. The settings app and the desktop
-//! bridges will only talk to it over D-Bus (#11).
+//! bridges only talk to it over D-Bus: see [`dbus`].
 //!
-//! For now it runs in the foreground: `cargo run -p heymoused`. It reads
-//! the settings file, sends the settings to every mouse it finds, and sends
-//! them again whenever a mouse comes back (wakes up, switches back to this
-//! computer, reconnects) or the file changes.
+//! It reads the settings file, sends the settings to every mouse it finds,
+//! and sends them again whenever a mouse comes back (wakes up, switches
+//! back to this computer, reconnects), the file changes, or the app sends
+//! new settings. It also notices Solaar and logiops running, which would
+//! undo its changes, and tells the app.
 //!
 //! Options:
 //! - `--config PATH`: use another settings file.
-//! - `--once`: apply once and exit.
+//! - `--once`: apply once and exit, without joining D-Bus.
 
 mod apply;
+mod conflicts;
 mod link;
+mod shared;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+#[cfg(target_os = "linux")]
+mod dbus;
 #[cfg(target_os = "linux")]
 mod service;
 

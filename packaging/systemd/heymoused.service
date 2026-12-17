@@ -1,0 +1,18 @@
+# HeyMouse background service, run per user inside the desktop session.
+# Installed to /usr/lib/systemd/user/heymoused.service by the packages.
+# Turn it on with: systemctl --user enable --now heymoused
+[Unit]
+Description=HeyMouse mouse service
+Documentation=https://github.com/SaurabhSonde/heymouse
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=app.heymouse.Daemon1
+ExecStart=/usr/bin/heymoused
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
