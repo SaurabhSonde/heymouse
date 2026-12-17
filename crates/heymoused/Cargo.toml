@@ -11,3 +11,5 @@ workspace = true
 
 [dependencies]
 hidpp = { path = "../hidpp" }
+heymouse-config = { path = "../heymouse-config" }
+ctrlc = "3"

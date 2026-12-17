@@ -1,0 +1,15 @@
+[package]
+name = "heymouse-config"
+description = "HeyMouse settings file: schema, defaults, loading and saving"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+heymouse-actions = { path = "../heymouse-actions" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
