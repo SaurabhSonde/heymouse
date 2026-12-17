@@ -3,7 +3,7 @@ import { Sidebar } from "@/components/sidebar";
 import { TopBar } from "@/components/top-bar";
 import { WindowFrame } from "@/components/window-frame";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { Snapshot } from "@/lib/backend";
+import { backend, type Snapshot } from "@/lib/backend";
 import { SCREENS, type Focus, type ScreenId } from "@/lib/screens";
 import { useService } from "@/lib/use-service";
 import { useTheme } from "@/lib/theme";
@@ -65,7 +65,7 @@ export default function App() {
                 key="no-mouse"
                 running={snapshot.running}
                 checks={state.status === "ready" ? state.checks : null}
-                onCheckAgain={refresh}
+                onCheckAgain={() => backend.startService().then(refresh, refresh)}
               />
             ) : screen === "overview" ? (
               <Overview

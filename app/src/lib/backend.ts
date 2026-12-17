@@ -134,6 +134,8 @@ export type Desktop = {
 
 export interface Backend {
   snapshot(): Promise<Snapshot>;
+  /** Starts the service if it's installed and off. */
+  startService(): Promise<void>;
   checks(): Promise<Checks>;
   /** The settings, or null while the service isn't running. */
   summary(): Promise<Summary | null>;
@@ -177,6 +179,7 @@ function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
 
 const app: Backend = {
   snapshot: () => invoke<Snapshot>("snapshot"),
+  startService: () => invoke<void>("start_service"),
   checks: () => invoke<Checks>("checks"),
   summary: () => invoke<Summary | null>("summary"),
   settings: () => invoke<Settings | null>("settings"),
@@ -279,6 +282,7 @@ function demo(): Backend {
   };
   return {
     snapshot: async () => snap,
+    startService: async () => {},
     checks: async () => ({ receivers: [], found: which === "connected" ? 1 : 0, permission: which === "connected" ? true : null }),
     summary: async () => (running ? demoSummary : null),
     settings: async () => (running ? demoSettings : null),

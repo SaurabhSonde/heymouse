@@ -117,6 +117,22 @@ async fn is_running(bus: &Connection) -> Result<bool, Problem> {
         .await?)
 }
 
+/// Asks D-Bus to start the service if it isn't running. With the package
+/// installed this starts it through systemd (or directly where there is no
+/// systemd user session); running from source there is nothing to start,
+/// and the answer is just "not running" as before.
+pub async fn start(bus: &Connection) {
+    if matches!(is_running(bus).await, Ok(true)) {
+        return;
+    }
+    let Ok(dbus) = fdo::DBusProxy::new(bus).await else {
+        return;
+    };
+    if let Ok(name) = NAME.try_into() {
+        let _ = dbus.start_service_by_name(name, 0).await;
+    }
+}
+
 /// Reads everything at once. When the service isn't running this is an
 /// empty snapshot with `running: false`, not an error.
 pub async fn snapshot(bus: &Connection) -> Result<Snapshot, Problem> {
@@ -258,6 +274,8 @@ pub async fn forward_signals(app: AppHandle, bus: Connection) -> Result<(), Prob
     // The top bar menu's battery has no signal of its own: reread it every
     // minute, and once now for its first lines.
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+    // Opening the app starts the service, now that its coming up is watched.
+    start(&bus).await;
 
     loop {
         let changed = tokio::select! {

@@ -26,7 +26,7 @@ CI runs the same four checks on every pull request.
 ## Testing with a real mouse (Ubuntu)
 
 The cloud has no mouse, so logic is covered by unit tests and each PR says how to try it with a real one.
-Reading the mouse needs access to its `/dev/hidraw*` node. Until the packages install the udev rule, the quickest way is:
+Reading the mouse needs access to its `/dev/hidraw*` node. The packages install a udev rule for that (see `packaging/README.md`). Without them, the quickest way is:
 
 ```sh
 cargo build -p heymouse-cli
