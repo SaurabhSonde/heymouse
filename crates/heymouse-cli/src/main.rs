@@ -174,6 +174,8 @@ fn parse_watch_args(args: impl Iterator<Item = String>) -> Result<WatchPlan, Str
 use heymouse_actions::{Action, Gesture, GestureActions, SwipeDirection};
 
 #[cfg(target_os = "linux")]
+mod find;
+#[cfg(target_os = "linux")]
 mod settings;
 #[cfg(target_os = "linux")]
 mod watch;
@@ -299,7 +301,7 @@ mod list {
     use hidpp::feature_ids;
     use hidpp::features::reprog_controls::control_name;
     use hidpp::hidraw::Hidraw;
-    use hidpp::probe::{probe_slot, DeviceSummary};
+    use hidpp::probe::{probe_slot_retrying, DeviceSummary, DIRECT_PROBE_TRIES, RETRY_PAUSE};
     use hidpp::{BatteryLevel, Charging, Device};
 
     pub fn run() -> ExitCode {
@@ -340,7 +342,13 @@ mod list {
             };
             let mut found = 0;
             for index in node.device_indexes() {
-                match probe_slot(&mut hidraw, index, node.long_only()) {
+                match probe_slot_retrying(
+                    &mut hidraw,
+                    index,
+                    node.long_only(),
+                    tries(node),
+                    RETRY_PAUSE,
+                ) {
                     Ok(Some(dev)) => {
                         found += 1;
                         print_device(&dev, node.receiver.is_some());
@@ -389,7 +397,13 @@ mod list {
                 }
             };
             for index in node.device_indexes() {
-                let summary = match probe_slot(&mut hidraw, index, node.long_only()) {
+                let summary = match probe_slot_retrying(
+                    &mut hidraw,
+                    index,
+                    node.long_only(),
+                    tries(node),
+                    RETRY_PAUSE,
+                ) {
                     Ok(Some(s)) => s,
                     Ok(None) => continue,
                     Err(e) => {
@@ -477,6 +491,16 @@ mod list {
                 if c.flags.raw_xy() { "yes" } else { "no" },
                 control_name(c.cid).unwrap_or("")
             );
+        }
+    }
+
+    /// A mouse on Bluetooth can miss the first ping while it wakes up, so it
+    /// gets a few tries; receiver slots get one.
+    fn tries(node: &HidppNode) -> u32 {
+        if node.receiver.is_some() {
+            1
+        } else {
+            DIRECT_PROBE_TRIES
         }
     }
 
