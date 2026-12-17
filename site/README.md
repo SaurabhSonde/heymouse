@@ -98,30 +98,34 @@ reached, the build keeps the last saved file and never fails. Set
 `HM_RELEASES_FILE` at a saved copy of the API's answer to try made-up releases.
 
 A new release reaches the live site because publishing it runs the `site`
-job in `.github/workflows/packages.yml`, which calls a Cloudflare Pages deploy
-hook. Pushes to `main` rebuild the site as usual.
+job in `.github/workflows/packages.yml`, which calls a Cloudflare deploy hook.
+Pushes to `main` rebuild the site as usual.
 
-## Hosting on Cloudflare Pages (one-time setup)
+## Hosting on Cloudflare (one-time setup)
 
-1. In Cloudflare, go to **Workers & Pages > Create > Pages > Connect to Git**
-   and pick `SaurabhSonde/heymouse`.
-2. Build settings:
-   - Production branch: `main`
-   - Framework preset: None
+heymouse.app is a Cloudflare Worker named `heymouse` that only serves the
+built site. `wrangler.jsonc` at the repo root says what it serves: the files
+in `site/dist`, with the site's own 404 page for unknown addresses.
+
+1. In Cloudflare, open **Workers & Pages**, choose **Create application**,
+   pick GitHub and import `SaurabhSonde/heymouse`. Name the Worker
+   `heymouse`; it must match `name` in `wrangler.jsonc`.
+2. Build settings (**Settings > Builds**):
+   - Branch: `main`
    - Root directory: leave empty (the repo root, because the site also builds `app/`)
    - Build command: `cd app && npm ci && cd ../site && npm ci && npm run build`
-   - Build output directory: `site/dist`
-   - Environment variable: `NODE_VERSION` = `22`
-3. After the first deploy, open the project's **Custom domains** and add
-   `heymouse.app`. The domain is already on Cloudflare, so it sets up DNS itself.
-4. Open **Settings > Builds > Deploy hooks**, add a hook for the `main` branch
-   and copy its address.
+   - Deploy command: `npx wrangler deploy`
+3. Under **Settings > Domains & Routes**, add `heymouse.app` as a custom domain.
+4. Under **Settings > Builds > Deploy Hooks**, create a hook for the `main`
+   branch and copy its address. Anyone with the address can start a build,
+   so keep it secret.
 5. In GitHub, open the repo's **Settings > Secrets and variables > Actions**
-   and add a repository secret named `CF_PAGES_DEPLOY_HOOK` with that address.
+   and add a repository secret named `CLOUDFLARE_DEPLOY_HOOK` with that address.
 
 From then on, publishing a release (beta or stable) rebuilds the site with
 the new version and downloads. Without the secret, the `site` job only notes
-that it's missing.
+that it's missing. To try the Worker locally after a build, run
+`npx wrangler dev` from the repo root.
 
 ## Embedding the app
 

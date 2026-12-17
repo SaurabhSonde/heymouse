@@ -1,0 +1,15 @@
+// heymouse.app runs as a Cloudflare Worker that only serves the static site
+// in site/dist (built by `npm run build` in site/). Cloudflare's Git builds
+// read this file, so the deploy command is just `npx wrangler deploy`.
+// See site/README.md for the one-time setup.
+{
+  // Must match the Worker's name in the Cloudflare dashboard.
+  "name": "heymouse",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site/dist",
+    // Unknown addresses get the site's own 404 page, with a 404 status.
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}
