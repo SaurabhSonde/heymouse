@@ -4,8 +4,8 @@
 // reads that file, so every build shows the current release.
 //
 // It runs before `next build` and `next dev`. A new release reaches the live
-// site when packages.yml calls the Cloudflare Pages deploy hook, which
-// rebuilds the site (see site/README.md).
+// site when packages.yml calls the Cloudflare deploy hook, which rebuilds
+// the site (see site/README.md).
 //
 // It never fails the build: with no network it keeps the last file it saved,
 // and with no release yet it saves `null`, so the page shows "coming soon".

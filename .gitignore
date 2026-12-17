@@ -17,3 +17,6 @@ ring-shots/
 /site/scripts/og/card.html
 /site/.next/
 /site/scripts/.release.json
+
+# Local Cloudflare Worker state from `npx wrangler dev`
+/.wrangler
