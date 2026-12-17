@@ -30,6 +30,7 @@ zbus = { version = "5", default-features = false, features = ["tokio"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["macros"] }
 hidpp = { path = "../../crates/hidpp" }
+heymouse-config = { path = "../../crates/heymouse-config" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs"] }
@@ -51,4 +52,4 @@ strip = true
 custom-protocol = ["tauri/custom-protocol"]
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

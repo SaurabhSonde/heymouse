@@ -28,6 +28,8 @@ pub trait Daemon {
 
     fn get_active_profile(&self) -> zbus::Result<(String, String)>;
 
+    fn get_config(&self) -> zbus::Result<String>;
+
     #[zbus(signal)]
     fn devices_changed(&self) -> zbus::Result<()>;
 
@@ -122,6 +124,20 @@ pub async fn snapshot(bus: &Connection) -> Result<Snapshot, Problem> {
         conflicts: daemon.conflicts().await.unwrap_or_default(),
         active_profile,
     })
+}
+
+/// The service's settings summed up for the Overview, from the profile in
+/// use. `None` when the service isn't running.
+pub async fn summary(bus: &Connection) -> Result<Option<crate::settings::Summary>, Problem> {
+    if !is_running(bus).await? {
+        return Ok(None);
+    }
+    let daemon = DaemonProxy::new(bus).await?;
+    let text = daemon.get_config().await?;
+    let config = heymouse_config::Config::from_toml(&text)
+        .map_err(|e| Problem(format!("couldn't read the service's settings: {e}")))?;
+    let (profile, _) = daemon.get_active_profile().await?;
+    Ok(Some(crate::settings::summarize(&config, &profile)))
 }
 
 /// Sent to the window as `heymouse://button` when a diverted button on the

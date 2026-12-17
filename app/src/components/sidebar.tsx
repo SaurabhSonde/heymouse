@@ -2,6 +2,7 @@ import { Icon } from "@/components/icon";
 import { Battery } from "@/components/battery";
 import { LiveDot } from "@/components/live-dot";
 import { MousePicture } from "@/components/mouse-picture";
+import { modelFor } from "@/components/mouse/models";
 import type { Device, Snapshot } from "@/lib/backend";
 import { NAV, SCREENS, type ScreenId } from "@/lib/screens";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,7 @@ function DeviceCard({ device, onOpen }: { device: Device | undefined; onOpen: ()
       className="mt-2 mb-1 flex w-full items-center gap-3 rounded-xl bg-card py-2 pr-3 pl-2 text-left transition-shadow duration-150 hover:shadow-hair"
     >
       <span className="relative flex size-11 flex-none items-center justify-center rounded-lg bg-ink/4 text-faint shadow-[inset_0_0_0_1px_rgb(var(--ink)/0.08)]">
-        {device ? <MousePicture className="size-9" /> : <Icon name="mouse" />}
+        {device ? <MousePicture model={modelFor(device)} className="size-9" /> : <Icon name="mouse" />}
         {device && <LiveDot className="absolute -right-0.5 -bottom-0.5 shadow-[0_0_0_2px_rgb(var(--card))]" />}
       </span>
       <span className="min-w-0 flex-1">

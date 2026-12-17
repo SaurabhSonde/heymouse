@@ -10,6 +10,7 @@ import { useTheme } from "@/lib/theme";
 import { show } from "@/lib/window";
 import { ComingNext } from "@/screens/coming-next";
 import { NoMouse } from "@/screens/no-mouse";
+import { Overview } from "@/screens/overview";
 
 const EMPTY: Snapshot = { running: false, version: "", devices: [], conflicts: [], activeProfile: "" };
 
@@ -52,6 +53,14 @@ export default function App() {
                 running={snapshot.running}
                 checks={state.status === "ready" ? state.checks : null}
                 onCheckAgain={refresh}
+              />
+            ) : screen === "overview" ? (
+              <Overview
+                key={snapshot.devices[0].id}
+                device={snapshot.devices[0]}
+                summary={state.status === "ready" ? state.summary : null}
+                activeProfile={snapshot.activeProfile}
+                onNavigate={setScreen}
               />
             ) : (
               <ComingNext key={screen} id={screen} />

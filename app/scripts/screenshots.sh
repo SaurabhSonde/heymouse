@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Take screenshots of the real settings app (WebKitGTK) on a virtual display,
-# for each service state and theme. Needs Xvfb, xcompmgr, ImageMagick and dbus.
+# for each service state and theme. Needs Xvfb, xcompmgr, ImageMagick, dbus
+# and xdotool (for SHOT_SIZE).
 # The compositor matters: without one a transparent window draws black.
 #
 #   app/scripts/screenshots.sh [out-dir]
 #
 # States: noservice (no HeyMouse service), empty (service, no mouse),
-# connected (a stand-in MX Master 4). Themes: light and dark.
+# connected (a stand-in MX Master 4), pressed (the same, with its haptic
+# panel held down). Themes: light and dark.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,11 +23,17 @@ if [ "${1:-}" = --one ]; then
   case "$state" in
     empty) "$fake" empty & sleep 1 ;;
     connected) "$fake" & sleep 1 ;;
+    pressed) "$fake" press & sleep 1 ;;
   esac
   gtk=Adwaita
   [ "$theme" = dark ] && gtk=Adwaita:dark
   GTK_THEME="$gtk" "$app" & pid=$!
   sleep "${SHOT_WAIT:-6}"
+  # SHOT_SIZE=960x640 shrinks the window first, to check small layouts.
+  if [ -n "${SHOT_SIZE:-}" ]; then
+    for w in $(xdotool search --name '^HeyMouse$'); do xdotool windowsize "$w" "${SHOT_SIZE%x*}" "${SHOT_SIZE#*x}"; done
+    sleep 1.5
+  fi
   import -window root "$file"
   kill "$pid" 2>/dev/null || true
   kill $(jobs -p) 2>/dev/null || true
@@ -39,7 +47,7 @@ cd "$here"
   npm run build >/dev/null
   (cd src-tauri && cargo build -q --features custom-protocol && cargo build -q --example fake_daemon)
 }
-for state in ${STATES:-noservice empty connected}; do
+for state in ${STATES:-noservice empty connected pressed}; do
   for theme in ${THEMES:-light dark}; do
     xvfb-run -a -s "-screen 0 1360x900x24" \
       dbus-run-session -- "$0" --one "$state" "$theme" "$out/$state-$theme.png" 2>/dev/null
