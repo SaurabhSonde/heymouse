@@ -6,16 +6,23 @@ import { modelFor } from "@/components/mouse/models";
 import type { Device, Snapshot } from "@/lib/backend";
 import { NAV, SCREENS, type ScreenId } from "@/lib/screens";
 import { cn } from "@/lib/utils";
+import { stageOf } from "@/lib/release";
 import markLight from "@/assets/d-wave-mark-light.svg";
 import markDark from "@/assets/d-wave-mark-dark.svg";
 
 function Brand({ version }: { version: string }) {
+  const stage = stageOf(version);
   return (
     <div className="flex h-10 items-center gap-2 pr-1 pl-2 text-ui font-semibold tracking-[-0.01em]" data-tauri-drag-region>
       <img src={markLight} alt="" className="pointer-events-none size-5 dark:hidden" />
       <img src={markDark} alt="" className="pointer-events-none hidden size-5 dark:block" />
       <span className="pointer-events-none">HeyMouse</span>
       {version && <span className="pointer-events-none font-mono text-[11px] font-medium tracking-normal text-faint">{version}</span>}
+      {stage && (
+        <span className="pointer-events-none rounded-full bg-acc/10 px-1.5 py-px font-mono text-[9.5px] font-medium tracking-[0.06em] text-acc-ink uppercase">
+          {stage}
+        </span>
+      )}
     </div>
   );
 }
