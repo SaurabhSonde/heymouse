@@ -297,6 +297,16 @@ pub fn run_outputs<T: Transport, S: InputSink>(
     let mut lines = Vec::new();
     for out in outputs {
         if let Some(signal) = ring_signal(&out) {
+            // Say what the ring does, so a ring that misbehaves can be
+            // told apart from an extension that isn't loaded.
+            match &signal {
+                RingSignal::Show(_) => lines.push("ring opened".into()),
+                RingSignal::Pin => {
+                    lines.push("ring left open: point at a slot and click it, or press Esc".into())
+                }
+                RingSignal::Hide => lines.push("ring closed".into()),
+                RingSignal::Highlight(_) => {}
+            }
             ring.push(signal);
             continue;
         }

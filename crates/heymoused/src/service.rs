@@ -304,7 +304,13 @@ fn pinned_ring(
                 continue;
             }
             let outputs = match cmd {
-                Command::RingPick(pick) => b.ring_pick(*pick),
+                Command::RingPick(pick) => {
+                    match pick {
+                        Some(i) => println!("{short}/{slot}: ring slot {i} clicked"),
+                        None => println!("{short}/{slot}: ring closed with nothing picked"),
+                    }
+                    b.ring_pick(*pick)
+                }
                 Command::RingHover(s) => b.ring_hover(*s),
                 _ => return,
             };
