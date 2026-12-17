@@ -14,16 +14,20 @@
 //! - `ReportFocus(source s, app_id s, site s)`: a bridge saying which app
 //!   (and website, if any) is in front.
 //! - `GetFocus() -> (sss)`.
+//! - `GetActiveProfile() -> (ss)`: id and name of the profile in use,
+//!   chosen from the focus: a site profile, then an app profile, then All
+//!   apps.
 //!
 //! Properties: `Version` (s), `Conflicts` (as: other Logitech tools running
 //! now).
 //!
 //! Signals: `DevicesChanged()`, `ConfigChanged()`, `FocusChanged(s, s)`,
+//! `ActiveProfileChanged(s, s)`,
 //! and for the app and the GNOME extension `ButtonPressed(s, q, b)`,
 //! `ShowRing(as)`, `HighlightRingSlot(i)` and `HideRing()`. The last four
 //! are part of the interface now so the clients can be written against it;
-//! the service sends them once button handling (#12) and the action ring
-//! (#15) move into it.
+//! the service sends them once button handling and the action ring (#15)
+//! move into it.
 
 use std::sync::mpsc::Sender;
 
@@ -31,7 +35,7 @@ use zbus::blocking::connection;
 use zbus::fdo::{self, RequestNameFlags, RequestNameReply};
 use zbus::object_server::SignalEmitter;
 
-use crate::shared::{Focus, Shared};
+use crate::shared::{ActiveProfile, Focus, Shared};
 
 pub const NAME: &str = "app.heymouse.Daemon1";
 pub const PATH: &str = "/app/heymouse/Daemon1";
@@ -137,6 +141,12 @@ impl Daemon {
         (f.source, f.app_id, f.site)
     }
 
+    /// The profile in use now: its id and its name.
+    fn get_active_profile(&self) -> (String, String) {
+        let a = self.shared.lock().active.clone();
+        (a.id, a.name)
+    }
+
     #[zbus(signal)]
     async fn devices_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
@@ -148,6 +158,13 @@ impl Daemon {
         emitter: &SignalEmitter<'_>,
         app_id: &str,
         site: &str,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn active_profile_changed(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        name: &str,
     ) -> zbus::Result<()>;
 
     #[zbus(signal)]
@@ -230,6 +247,13 @@ impl Bus {
 
     pub fn config_changed(&self) {
         self.emit("ConfigChanged", &());
+    }
+
+    pub fn active_profile_changed(&self, active: &ActiveProfile) {
+        self.emit(
+            "ActiveProfileChanged",
+            &(active.id.as_str(), active.name.as_str()),
+        );
     }
 
     pub fn focus_changed(&self, focus: &Focus) {
