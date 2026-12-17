@@ -87,3 +87,12 @@ jobs:
           name: ring-shots-50
           path: ring-shots-50/
           if-no-files-found: ignore
+      - name: Print the pinned ring picture
+        # So it can be looked at from the log, where artifacts can't be
+        # downloaded.
+        if: always()
+        run: |
+          for f in ring-pinned-centre ring-pinned; do
+            [ -f "ring-shots-50/$f.png" ] || continue
+            echo "BEGIN $f"; base64 -w0 "ring-shots-50/$f.png"; echo; echo "END $f"
+          done

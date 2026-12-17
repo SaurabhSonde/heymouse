@@ -46,8 +46,9 @@ function roundedRect(cr, x, y, w, h, r) {
 }
 
 // Whether a modal grab got both pointer and keyboard. GNOME 46 to 49
-// can say; GNOME 50 dropped Clutter.GrabState and get_seat_state, and
-// its pushModal only returns once it has the seat.
+// can say; GNOME 50 dropped Clutter.GrabState and get_seat_state, so
+// there the grab is taken as whole (the headless test checks that clicks
+// and keys reach the ring on 50).
 function grabbedWholeSeat(grab) {
     const all = Clutter.GrabState?.ALL;
     if (all === undefined || typeof grab?.get_seat_state !== 'function')
