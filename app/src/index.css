@@ -322,3 +322,16 @@
     animation: none;
   }
 }
+
+/* Calm motion for the landing page's preview (?calm=1, see lib/preview.ts).
+   Inside the app nothing sets this class. */
+:root.calm *,
+:root.calm *::before,
+:root.calm *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+:root.calm .hm-scope.play path.wv {
+  animation: none;
+}
