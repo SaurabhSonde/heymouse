@@ -218,8 +218,9 @@ echo "ok: opening and closing the ring reports no focus change"
 
 # Swipe up opens the window overview, swipe down closes it, and a second
 # swipe down does nothing.
-overview() { evaljs "String(Main.overview.visible)" | cut -d"'" -f2; }
-[ "$(overview)" = false ] || fail "the overview was already open"
+# Eval answers JSON, so the value comes back quoted: strip the quotes.
+overview() { evaljs "String(Main.overview.visible)" | cut -d"'" -f2 | tr -d '"'; }
+[ "$(overview)" = false ] || fail "the overview was already open ($(evaljs "String(Main.overview.visible)"))"
 emit Overview '[true]'
 wait_for 3 sh -c "$(declare -f evaljs overview); [ \$(overview) = true ]" || fail "Overview(true) didn't open the overview"
 echo "ok: the overview opens"
