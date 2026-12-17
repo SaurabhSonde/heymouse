@@ -49,6 +49,7 @@ evaljs() {
         --method org.gnome.Shell.Eval "$1"
 }
 export WAYLAND_DISPLAY=wayland-0 GDK_BACKEND=wayland GTK_A11Y=none LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo
+if [ -z "${SKIP_WINDOW:-}" ]; then
 zenity --info --text "HeyMouse test window" & pids+=($!)
 # A headless shell doesn't always hand a new window the focus, so focus
 # it once it's mapped, as a click would.
@@ -58,6 +59,9 @@ evaljs "const w = global.get_window_actors()[0].meta_window; w.activate(global.g
 wait_for 5 grep -qi '^focus gnome-shell ".*zenity' "$log" \
     || fail "zenity's focus wasn't reported; windows: $(evaljs "global.get_window_actors().map(a => a.meta_window.get_wm_class() + '/' + a.meta_window.has_focus()).join(' ')")"
 echo "ok: focus reported as $(grep -i zenity "$log" | tail -1 | cut -d' ' -f3)"
+else
+    echo "skip: focus test with a window (SKIP_WINDOW set)"
+fi
 
 emit() {
     gdbus call --session --dest app.heymouse.Daemon1 --object-path /app/heymouse/Daemon1 \
