@@ -377,6 +377,11 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
     update_conflicts(&shared);
 
     let (tx, commands): (_, Receiver<Command>) = mpsc::channel();
+    if !once {
+        // Desktop focus on X11 sessions; on Wayland the GNOME extension
+        // reports it over D-Bus instead.
+        crate::x11_focus::spawn(shared.clone(), tx.clone());
+    }
     let bus = if once {
         None
     } else {

@@ -16,3 +16,4 @@ heymouse-actions = { path = "../heymouse-actions" }
 ctrlc = { version = "3", features = ["termination"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 serde = "1"
+x11rb = { version = "0.13", default-features = false }
