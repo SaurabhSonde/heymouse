@@ -1,0 +1,47 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { backend, type Checks, type Snapshot } from "./backend";
+
+export type ServiceState =
+  | { status: "loading" }
+  | { status: "ready"; snapshot: Snapshot; checks: Checks }
+  | { status: "error"; message: string };
+
+/**
+ * The service's state, kept current: read once, then again whenever the
+ * service says something changed. Reads that overlap are coalesced so a burst
+ * of signals costs one round trip.
+ */
+export function useService() {
+  const [state, setState] = useState<ServiceState>({ status: "loading" });
+  const inFlight = useRef<Promise<void> | null>(null);
+  const again = useRef(false);
+
+  const refresh = useCallback((): Promise<void> => {
+    if (inFlight.current) {
+      again.current = true;
+      return inFlight.current;
+    }
+    const run = async () => {
+      do {
+        again.current = false;
+        try {
+          const [snapshot, checks] = await Promise.all([backend.snapshot(), backend.checks()]);
+          setState({ status: "ready", snapshot, checks });
+        } catch (e) {
+          setState({ status: "error", message: String(e) });
+        }
+      } while (again.current);
+    };
+    inFlight.current = run().finally(() => {
+      inFlight.current = null;
+    });
+    return inFlight.current;
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    return backend.onChanged(() => void refresh());
+  }, [refresh]);
+
+  return { state, refresh };
+}

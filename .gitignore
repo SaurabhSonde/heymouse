@@ -5,3 +5,8 @@
 .DS_Store
 ring-shots/
 *.shell-extension.zip
+/app/dist
+/app/src-tauri/target
+/app/src-tauri/gen
+/app-shots
+/app/src/lib/cn-tables.ts
