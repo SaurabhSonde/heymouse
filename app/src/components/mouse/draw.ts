@@ -133,22 +133,22 @@ function commonDefs(id: string, p: Palette): string {
 }
 
 /** A metal scroll wheel in its well, centred on cx. */
-function wheel(id: string, p: Palette, cx: number, y: number, w: number, h: number, lit: Slot | null | undefined): string {
-  const well = `<rect x="${cx - w / 2 - 8}" y="${y - 8}" width="${w + 16}" height="${h + 16}" rx="${(w + 16) / 2}" fill="url(#${id}-well)" ${LINE_LIGHT_DARK(p)}/>`;
+function wheel(id: string, p: Palette, cx: number, y: number, w: number, h: number, lit: Slot | null | undefined, r = w / 2): string {
+  const well = `<rect x="${cx - w / 2 - 8}" y="${y - 8}" width="${w + 16}" height="${h + 16}" rx="${r + 8}" fill="url(#${id}-well)" ${LINE_LIGHT_DARK(p)}/>`;
   const x = cx - w / 2;
-  const shape = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${w / 2}" fill="url(#${id}-metal)" stroke="${p.ink}" stroke-opacity="${p.line}" stroke-width="1"/>`;
+  const shape = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="url(#${id}-metal)" stroke="${p.ink}" stroke-opacity="${p.line}" stroke-width="1"/>`;
   const detail =
-    `<clipPath id="${id}-wc"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${w / 2}"/></clipPath>` +
+    `<clipPath id="${id}-wc"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/></clipPath>` +
     `<g clip-path="url(#${id}-wc)">${grooves(x, x + w, y - 4, y + h + 4, 5, p, 0.28)}</g>` +
-    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${w / 2}" fill="url(#${id}-metalv)"/>`;
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="url(#${id}-metalv)"/>`;
   return (
     well +
-    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${w / 2}" fill="${p.ink}" opacity=".22" filter="url(#${id}-b2)" transform="translate(0 3)"/>` +
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${p.ink}" opacity=".22" filter="url(#${id}-b2)" transform="translate(0 3)"/>` +
     control("middle", lit, shape, detail)
   );
 }
 
-// ---------- MX Master family (3, 3S, 4) ----------
+// ---------- MX Master 3 and 3S ----------
 
 const MX_SHELL =
   "M238,22C292,20 326,34 334,78C340,118 332,170 338,230C346,300 352,380 334,440C316,494 270,520 212,520C168,520 120,512 84,496C50,482 26,458 26,426C26,394 40,372 62,356C84,340 104,318 112,286C120,240 122,170 132,110C144,48 184,24 238,22Z";
@@ -162,12 +162,8 @@ const MX_RIGHT_BUTTON = "M238,22C292,20 326,34 334,78C340,118 334,160 340,207C30
 
 export const MX_VIEWBOX = "-10 -10 372 560";
 
-/**
- * MX Master. `haptic` draws the MX Master 4's haptic sense panel on the
- * thumb rest; without it this is the MX Master 3 and 3S, whose gesture
- * button sits there instead.
- */
-export function mxMaster({ tone, lit, id }: DrawOptions, haptic: boolean): string {
+/** MX Master 3 and 3S, straight from above: the gesture button sits in the thumb rest. */
+export function mxMaster({ tone, lit, id }: DrawOptions): string {
   const p = PALETTES[tone];
   const L = LINE_LIGHT_DARK(p);
   const defs =
@@ -234,32 +230,15 @@ export function mxMaster({ tone, lit, id }: DrawOptions, haptic: boolean): strin
     `<rect x="78" y="309" width="12" height="30" rx="6" transform="rotate(42 84 324)" fill="url(#${id}-key)" ${L}/>`,
   );
 
-  let thumbRest: string;
-  if (haptic) {
-    // MX Master 4: the haptic sense panel fills the thumb rest; the gesture
-    // button is the slim key at its front edge.
-    const panel = `<rect x="52" y="384" width="54" height="78" rx="26" transform="rotate(-24 79 423)" fill="url(#${id}-pad)" ${L}/>`;
-    const panelDetail =
-      `<rect x="62" y="396" width="34" height="54" rx="17" transform="rotate(-24 79 423)" fill="none" stroke="${p.ink}" stroke-opacity="${p.line * 0.45}" stroke-width="1"/>` +
-      `<circle cx="79" cy="423" r="3.6" fill="${ACC}"/>`;
-    thumbRest =
-      control("haptic-panel", lit, panel, panelDetail) +
-      control(
-        "gesture",
-        lit,
-        `<rect x="116" y="466" width="11" height="28" rx="5.5" transform="rotate(-14 121 480)" fill="url(#${id}-key)" ${L}/>`,
-      );
-  } else {
-    // MX Master 3 and 3S: the gesture button is the round key on the rest.
-    thumbRest = control(
-      "gesture",
-      lit,
-      `<ellipse cx="74" cy="426" rx="18" ry="26" transform="rotate(-24 74 426)" fill="url(#${id}-pad)" ${L}/>`,
-      `<g fill="${p.ink}" fill-opacity="${p.line * 0.6}">` +
-        [-8, 0, 8].flatMap((dx) => [-10, 0, 10].map((dy) => `<circle cx="${74 + dx}" cy="${426 + dy}" r="1.1"/>`)).join("") +
-        `</g>`,
-    );
-  }
+  // The gesture button is the round key on the rest.
+  const thumbRest = control(
+    "gesture",
+    lit,
+    `<ellipse cx="74" cy="426" rx="18" ry="26" transform="rotate(-24 74 426)" fill="url(#${id}-pad)" ${L}/>`,
+    `<g fill="${p.ink}" fill-opacity="${p.line * 0.6}">` +
+      [-8, 0, 8].flatMap((dx) => [-10, 0, 10].map((dy) => `<circle cx="${74 + dx}" cy="${426 + dy}" r="1.1"/>`)).join("") +
+      `</g>`,
+  );
 
   const outline = `<path d="${MX_SHELL}" fill="none" stroke="${p.ink}" stroke-opacity="${p.line * 0.8}" stroke-width="1"/>`;
 
@@ -273,6 +252,198 @@ export function mxMaster({ tone, lit, id }: DrawOptions, haptic: boolean): strin
     forward +
     back +
     thumbRest +
+    outline +
+    `</svg>`
+  );
+}
+
+// ---------- MX Master 4 ----------
+//
+// Seen the way your hand meets it: from above and a little from the thumb
+// side, so the top (both clicks, the wheel, mode shift) and the thumb side
+// (thumb wheel, gesture, forward and back, the haptic panel on the thumb
+// rest) all show at once. Proportions and control positions follow the
+// MX Master 4's published layout: the gesture button sits in front of
+// forward and back, under the front of the thumb wheel, and the haptic sense
+// panel fills the thumb rest.
+
+// The whole outline: top, thumb side and the thumb rest flaring out left.
+const MX4_SHELL =
+  "M176,34C205,30 240,30 265,31C300,32 336,42 358,54C374,63 384,76 386,94C389,130 384,170 384,198C386,240 396,290 398,346C400,400 392,440 375,478C358,512 326,536 288,542C262,546 236,546 212,538C150,512 100,474 64,436C34,404 18,372 18,338C18,304 28,274 46,250C66,224 92,208 114,204C116,170 124,130 134,96C142,68 154,46 176,34Z";
+// The top: the clicks and the palm, up to the crease along the thumb side.
+const MX4_TOP =
+  "M176,34C205,30 240,30 265,31C300,32 336,42 358,54C374,63 384,76 386,94C389,130 384,170 384,198C386,240 396,290 398,346C400,400 392,440 375,478C358,512 326,536 288,542C262,546 242,540 228,528C206,502 184,452 168,394C161,352 158,300 157,250C156,180 156,100 158,58C158,46 164,38 176,34Z";
+// The crease where the top turns down into the thumb side.
+const MX4_CREASE = "M176,34C164,38 158,46 158,58C156,100 156,180 157,250C158,300 161,352 168,394C184,452 206,502 228,528";
+// The thumb side: a band between the crease and the thumb rest.
+const MX4_SIDE =
+  MX4_CREASE + "C206,514 182,490 160,456C140,422 126,382 119,338C113,300 111,250 114,204C116,170 124,130 134,96C142,68 154,46 176,34Z";
+// Where the thumb side meets the thumb rest.
+const MX4_SIDE_BASE = "M114,204C111,250 113,300 119,338C126,382 140,422 160,456C182,490 206,514 228,528";
+// The haptic sense panel: the dished pad that fills the thumb rest.
+const MX4_PANEL =
+  "M110,224C112,232 111,262 113,300C116,336 124,374 136,404C146,430 158,452 166,466C172,478 162,482 150,474C122,458 96,444 76,424C52,398 38,372 36,344C34,316 40,292 54,270C68,250 86,234 100,226C104,222 108,220 110,224Z";
+// The rest's raised lip, just inside its outer edge.
+const MX4_LIP = "M114,204C92,208 66,224 46,250C28,274 18,304 18,338C18,372 34,404 64,436C100,474 150,512 212,538";
+// The clicks end here; the palm starts behind it.
+const MX4_BUTTON_EDGE = "M157,216C214,208 300,200 384,198";
+const MX4_LEFT = "M176,34C205,30 240,30 265,31L265,206C228,208 192,212 157,216C156,160 156,100 158,58C158,46 164,38 176,34Z";
+const MX4_RIGHT = "M265,31C300,32 336,42 358,54C374,63 384,76 386,94C389,130 384,170 384,198C344,199 304,201 265,206Z";
+
+export const MX4_VIEWBOX = "0 14 412 550";
+
+/** MX Master 4, from above and a little from the thumb side. */
+export function mxMaster4({ tone, lit, id }: DrawOptions): string {
+  const p = PALETTES[tone];
+  const L = LINE_LIGHT_DARK(p);
+  const dark = tone === "dark";
+  const defs =
+    commonDefs(id, p) +
+    `<radialGradient id="${id}-top" cx="300" cy="170" r="380" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${p.shellHi}"/><stop offset=".4" stop-color="${p.shellMid}"/><stop offset=".82" stop-color="${p.shellLo}"/><stop offset="1" stop-color="${p.shellEdge}"/></radialGradient>` +
+    // The thumb side faces away from the light: darker toward the rest.
+    `<linearGradient id="${id}-side" x1="160" y1="0" x2="112" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${p.shellLo}"/><stop offset="1" stop-color="${p.restLo}"/></linearGradient>` +
+    `<linearGradient id="${id}-rest" x1="20" y1="220" x2="200" y2="520" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${p.restHi}"/><stop offset=".55" stop-color="${p.restMid}"/><stop offset="1" stop-color="${p.restLo}"/></linearGradient>` +
+    // The panel is a shallow dish: lighter where the thumb presses.
+    `<radialGradient id="${id}-pad" cx="96" cy="300" r="190" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${p.keyHi}"/><stop offset=".55" stop-color="${p.restHi}"/><stop offset="1" stop-color="${p.restMid}"/></radialGradient>` +
+    `<linearGradient id="${id}-skey" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${p.keyLo}"/><stop offset="1" stop-color="${p.keyHi}"/></linearGradient>` +
+    // Toward the back the thumb side melts into the rest, and its crease fades.
+    `<linearGradient id="${id}-melt" x1="0" y1="330" x2="0" y2="470" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${p.restMid}" stop-opacity="0"/><stop offset="1" stop-color="${p.restMid}" stop-opacity="1"/></linearGradient>` +
+    `<linearGradient id="${id}-fadeInk" x1="0" y1="340" x2="0" y2="500" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${p.ink}" stop-opacity="${p.line * 0.7}"/><stop offset="1" stop-color="${p.ink}" stop-opacity="0"/></linearGradient>` +
+    `<linearGradient id="${id}-fadeGloss" x1="0" y1="340" x2="0" y2="500" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${p.gloss}" stop-opacity="${p.glossOpacity}"/><stop offset="1" stop-color="${p.gloss}" stop-opacity="0"/></linearGradient>` +
+    `<clipPath id="${id}-clip"><path d="${MX4_SHELL}"/></clipPath>` +
+    `<clipPath id="${id}-tclip"><path d="${MX4_TOP}"/></clipPath>` +
+    `<clipPath id="${id}-sclip"><path d="${MX4_SIDE}"/></clipPath>` +
+    `<clipPath id="${id}-pclip"><path d="${MX4_PANEL}"/></clipPath>` +
+    `<clipPath id="${id}-tw"><rect x="148" y="248" width="22" height="70" rx="9"/></clipPath>`;
+
+  const shadow =
+    `<path d="${MX4_SHELL}" fill="${p.ink}" opacity="${p.shadow}" filter="url(#${id}-b12)" transform="translate(8 16)"/>` +
+    `<path d="${MX4_SHELL}" fill="${p.ink}" opacity="${p.shadow * 0.9}" filter="url(#${id}-b2)" transform="translate(1 3)"/>`;
+
+  // The thumb rest, with its lip, then the haptic panel dished into it.
+  const rest =
+    `<path d="${MX4_SHELL}" fill="url(#${id}-rest)"/>` +
+    `<g clip-path="url(#${id}-clip)">` +
+    `<path d="${MX4_LIP}" fill="none" stroke="${p.ink}" stroke-opacity=".22" stroke-width="16" filter="url(#${id}-b6)"/>` +
+    `<path d="${MX4_LIP}" fill="none" stroke="${p.gloss}" stroke-opacity="${p.glossOpacity * 0.9}" stroke-width="1.4" transform="translate(4 2)"/>` +
+    `</g>`;
+
+  const panelShape = `<path d="${MX4_PANEL}" fill="url(#${id}-pad)" ${L}/>`;
+  // Fine rings of dimples spread from under the thumb, and the ring mark
+  // that opens the Actions Ring.
+  let rings = "";
+  for (let r = 18; r <= 200; r += 9)
+    rings += `<circle cx="104" cy="262" r="${r}" fill="none" stroke="${p.ink}" stroke-opacity="${dark ? 0.5 : 0.16}" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="0.1 ${(4.2 + r * 0.012).toFixed(2)}"/>`;
+  const panelDetail =
+    `<g clip-path="url(#${id}-pclip)">` +
+    `<path d="${MX4_SIDE_BASE}" fill="none" stroke="${p.ink}" stroke-opacity=".2" stroke-width="12" filter="url(#${id}-b6)" transform="translate(-2 0)"/>` +
+    rings +
+    `<path d="${MX4_PANEL}" fill="none" stroke="${p.gloss}" stroke-opacity="${p.glossOpacity * 0.7}" stroke-width="1.4" transform="translate(-1.5 1.5)"/>` +
+    `</g>` +
+    `<circle cx="92" cy="284" r="9" fill="${p.restHi}" fill-opacity=".5"/>` +
+    `<circle cx="92" cy="284" r="6.5" fill="none" stroke="${p.ink}" stroke-opacity="${dark ? 0.75 : 0.42}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="1.6 2.48"/>`;
+  const panel = control("haptic-panel", lit, panelShape, panelDetail);
+
+  // The thumb side, in shade, with its crease catching the light.
+  const side =
+    `<path d="${MX4_SIDE}" fill="url(#${id}-side)"/>` +
+    `<g clip-path="url(#${id}-sclip)">` +
+    `<path d="${MX4_CREASE}" fill="none" stroke="${p.gloss}" stroke-opacity="${p.glossOpacity * 0.35}" stroke-width="6" filter="url(#${id}-b2)" transform="translate(-4 0)"/>` +
+    `<path d="${MX4_SIDE_BASE}" fill="none" stroke="${p.ink}" stroke-opacity="${dark ? 0.35 : 0.12}" stroke-width="14" filter="url(#${id}-b6)" transform="translate(3 0)"/>` +
+    `<ellipse cx="136" cy="110" rx="22" ry="80" fill="${p.ink}" opacity="${dark ? 0.3 : 0.08}" filter="url(#${id}-b12)"/>` +
+    `</g>` +
+    `<path d="${MX4_SIDE}" fill="url(#${id}-melt)"/>` +
+    `<path d="${MX4_SIDE_BASE}" fill="none" stroke="url(#${id}-fadeInk)" stroke-width="1"/>`;
+
+  // Left and right click, the front of the top split at the wheel.
+  const key = (d: string) => `<path d="${d}" fill="url(#${id}-top)" stroke="${p.ink}" stroke-opacity="0" stroke-width="1"/>`;
+  const top =
+    `<path d="${MX4_TOP}" fill="url(#${id}-top)"/>` +
+    `<g clip-path="url(#${id}-tclip)">` +
+    control("left", lit, key(MX4_LEFT)) +
+    control("right", lit, key(MX4_RIGHT)) +
+    // Shade toward the edges, so the top reads as a dome.
+    `<path d="${MX4_TOP}" fill="none" stroke="${p.ink}" stroke-opacity=".26" stroke-width="28" filter="url(#${id}-b12)"/>` +
+    `<ellipse cx="410" cy="350" rx="40" ry="220" fill="${p.ink}" opacity=".1" filter="url(#${id}-b12)"/>` +
+    `<ellipse cx="300" cy="330" rx="62" ry="150" fill="${p.gloss}" opacity="${p.glossOpacity * 0.8}" filter="url(#${id}-b12)" transform="rotate(-6 300 330)"/>` +
+    `<ellipse cx="328" cy="118" rx="30" ry="70" fill="${p.gloss}" opacity="${p.glossOpacity}" filter="url(#${id}-b12)" transform="rotate(-10 328 118)"/>` +
+    `<ellipse cx="206" cy="112" rx="24" ry="66" fill="${p.gloss}" opacity="${p.glossOpacity * 0.6}" filter="url(#${id}-b12)"/>` +
+    // The softer right flank, set off by a seam.
+    `<path d="M380,236C392,300 394,392 374,458" fill="none" stroke="${p.ink}" stroke-opacity="${p.line * 0.6}" stroke-width="1"/>` +
+    `<path d="M380,236C392,300 394,392 374,458" fill="none" stroke="${p.gloss}" stroke-opacity="${p.glossOpacity * 0.6}" stroke-width="1" transform="translate(-1.5 0)"/>` +
+    // The clicks' rear edge, with a lit lip.
+    `<path d="${MX4_BUTTON_EDGE}" fill="none" stroke="${p.gloss}" stroke-opacity="${p.glossOpacity}" stroke-width="1.4" transform="translate(0 1.5)"/>` +
+    `<path d="${MX4_BUTTON_EDGE}" fill="none" ${L}/>` +
+    `</g>` +
+    // The crease, a fine highlight on the top's edge.
+    `<path d="${MX4_CREASE}" fill="none" stroke="url(#${id}-fadeGloss)" stroke-width="1.4" transform="translate(1.2 0)"/>` +
+    `<path d="${MX4_CREASE}" fill="none" stroke="url(#${id}-fadeInk)" stroke-width="1"/>` +
+    // The split between the clicks, in front of and behind the wheel.
+    `<path d="M265,33L265,84" fill="none" ${L}/>` +
+    `<path d="M265,33L265,84" fill="none" stroke="${p.gloss}" stroke-opacity="${p.glossOpacity}" stroke-width="1.2" transform="translate(1.4 0)"/>` +
+    `<path d="M265,192L265,206" fill="none" ${L}/>`;
+
+  // Mode shift sits on the palm just behind the clicks, the battery light
+  // behind it.
+  const modeShift = control(
+    "mode-shift",
+    lit,
+    `<rect x="255" y="229" width="20" height="23" rx="7" fill="url(#${id}-key)" ${L}/>`,
+    `<rect x="258" y="232" width="14" height="6" rx="3" fill="${p.gloss}" opacity="${p.glossOpacity * 0.7}"/>`,
+  );
+  const led =
+    `<circle cx="265" cy="274" r="3.2" fill="${p.wellHi}"/>` +
+    `<circle cx="265" cy="274" r="1.6" fill="${dark ? "#6FD39A" : "#3FB877"}" opacity="${dark ? 0.8 : 0.9}"/>`;
+
+  // The thumb wheel, at the top of the thumb side where it meets the top.
+  const thumbWell = `<rect x="142" y="242" width="34" height="82" rx="14" fill="url(#${id}-well)" ${L}/>`;
+  const thumbWheelShape = `<rect x="148" y="248" width="22" height="70" rx="9" fill="url(#${id}-metal)" ${L}/>`;
+  const thumbWheel =
+    thumbWell +
+    `<rect x="148" y="248" width="22" height="70" rx="9" fill="${p.ink}" opacity=".22" filter="url(#${id}-b2)" transform="translate(1 3)"/>` +
+    control(
+      "thumb-wheel",
+      lit,
+      thumbWheelShape,
+      `<g clip-path="url(#${id}-tw)">${grooves(148, 170, 246, 320, 4, p, 0.26)}` +
+        `<rect x="148" y="280" width="22" height="6" fill="${p.ink}" opacity=".28"/>` +
+        `<rect x="148" y="248" width="22" height="70" fill="url(#${id}-metalv)"/></g>`,
+    );
+
+  // Gesture, forward and back: slim keys along the thumb side. Gesture sits
+  // on its own at the front; forward and back are a pair behind it.
+  const sideKey = (x: number, y: number, h: number, a: number) =>
+    `<rect x="${x - 6.5}" y="${y - h / 2}" width="13" height="${h}" rx="6.5" transform="rotate(${a} ${x} ${y})" fill="url(#${id}-skey)" ${L}/>`;
+  const sideGloss = (x: number, y: number, h: number, a: number) =>
+    `<rect x="${x + 1}" y="${y - h / 2 + 4}" width="2.4" height="${h - 8}" rx="1.2" transform="rotate(${a} ${x} ${y})" fill="${p.gloss}" opacity="${p.glossOpacity * 0.8}"/>`;
+  // Each key sits in its own cut in the shell.
+  const sideGap = (x: number, y: number, h: number, a: number) =>
+    `<rect x="${x - 8.5}" y="${y - h / 2 - 2}" width="17" height="${h + 4}" rx="8.5" transform="rotate(${a} ${x} ${y})" fill="${p.wellHi}" opacity="${dark ? 0.9 : 0.75}"/>`;
+  const sideShadow = (x: number, y: number, h: number, a: number) =>
+    `<rect x="${x - 6.5}" y="${y - h / 2}" width="13" height="${h}" rx="6.5" transform="translate(-2 2) rotate(${a} ${x} ${y})" fill="${p.ink}" opacity=".2" filter="url(#${id}-b2)"/>`;
+  const keys: [Slot, number, number, number, number][] = [
+    ["gesture", 122, 226, 36, -3],
+    ["forward", 126, 275, 42, -5],
+    ["back", 133, 321, 42, -9],
+  ];
+  const sideKeys = keys
+    .map(([slot, x, y, h, a]) => sideGap(x, y, h, a) + sideShadow(x, y, h, a) + control(slot, lit, sideKey(x, y, h, a), sideGloss(x, y, h, a)))
+    .join("");
+
+  const outline = `<path d="${MX4_SHELL}" fill="none" stroke="${p.ink}" stroke-opacity="${p.line * 0.8}" stroke-width="1"/>`;
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${MX4_VIEWBOX}" role="img" aria-hidden="true"><defs>${defs}</defs>` +
+    shadow +
+    rest +
+    panel +
+    side +
+    top +
+    wheel(id, p, 265, 98, 32, 88, lit, 11) +
+    modeShift +
+    led +
+    thumbWheel +
+    sideKeys +
     outline +
     `</svg>`
   );

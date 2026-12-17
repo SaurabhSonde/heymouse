@@ -74,7 +74,7 @@ function layout(model: Model, scale: number): Item[] {
     ...model.controls.map((c, i) => ({ slot: c.slot, n: i + 1, x: c.x, y: c.y })),
   ].map((c) => {
     const hy = (d.y + (c.y - d.vy) * MOUSE_SCALE) * scale;
-    const want = LABEL_Y[c.slot];
+    const want = model.labelY?.[c.slot] ?? LABEL_Y[c.slot];
     return {
       slot: c.slot,
       n: c.n,

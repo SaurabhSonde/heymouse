@@ -2,7 +2,7 @@
 // on that drawing. A model HeyMouse has no drawing of yet gets the plain
 // mouse, with only the controls every mouse has, so the picture never shows
 // a button the mouse in your hand doesn't have.
-import { GENERIC_VIEWBOX, MX_VIEWBOX, genericMouse, mxMaster, type DrawOptions, type Slot } from "./draw";
+import { GENERIC_VIEWBOX, MX4_VIEWBOX, MX_VIEWBOX, genericMouse, mxMaster, mxMaster4, type DrawOptions, type Slot } from "./draw";
 
 /** A control you can change, as the Buttons screen lists it. */
 export type Control = {
@@ -21,6 +21,8 @@ export type Model = {
   /** Where left click sits. It can't be changed, so it has no number. */
   left: { x: number; y: number };
   haptic: boolean;
+  /** Where the Buttons screen would like a label, if not where it usually goes. */
+  labelY?: Partial<Record<Slot, number>>;
 };
 
 /** Names for people, as the Overview and the Buttons screen show them. */
@@ -61,16 +63,30 @@ const MX_TOP: Control[] = [
 const MODELS: Record<Model["key"], Model> = {
   "mx-master-4": {
     key: "mx-master-4",
-    viewBox: MX_VIEWBOX,
-    draw: (o) => mxMaster(o, true),
-    controls: [...MX_TOP, { slot: "haptic-panel", x: 79, y: 423 }, { slot: "gesture", x: 121, y: 480 }],
-    left: { x: 172, y: 140 },
+    viewBox: MX4_VIEWBOX,
+    draw: mxMaster4,
+    // Numbered top first, then down the thumb side from front to back, the
+    // way the Buttons screen lists them.
+    controls: [
+      { slot: "right", x: 340, y: 166 },
+      { slot: "middle", x: 265, y: 142 },
+      { slot: "mode-shift", x: 265, y: 240 },
+      { slot: "gesture", x: 120, y: 224 },
+      { slot: "thumb-wheel", x: 164, y: 262 },
+      { slot: "forward", x: 122, y: 284 },
+      { slot: "back", x: 130, y: 330 },
+      { slot: "haptic-panel", x: 98, y: 398 },
+    ],
+    left: { x: 206, y: 128 },
     haptic: true,
+    // Down the left in the order the controls sit, front to back, so no two
+    // leader lines cross: gesture is ahead of the thumb wheel here.
+    labelY: { gesture: 0.3, "thumb-wheel": 0.43, forward: 0.56, back: 0.69, "haptic-panel": 0.83 },
   },
   "mx-master-3": {
     key: "mx-master-3",
     viewBox: MX_VIEWBOX,
-    draw: (o) => mxMaster(o, false),
+    draw: mxMaster,
     controls: [...MX_TOP, { slot: "gesture", x: 74, y: 426 }],
     left: { x: 172, y: 140 },
     haptic: false,
