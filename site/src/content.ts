@@ -2,6 +2,8 @@
 // Everything here must stay true to what HeyMouse does today (see the
 // repository's README and CONTRIBUTING.md); label anything not built yet.
 
+import { toBox } from "./mouse";
+
 export type Scr = "overview" | "buttons" | "ring" | "scroll" | "haptics" | "apps" | "sync" | "settings";
 
 export const REPO = "https://github.com/SaurabhSonde/heymouse";
@@ -28,15 +30,24 @@ export const STAGE = VERSION.includes("-") || Number.parseInt(VERSION.split(".")
 /** This release's page, or the list of releases before the first one. */
 export const RELEASES = RELEASE?.url ?? REPO + "/releases";
 
-/** The parts of the mouse the hero labels, with where their leader lines go. */
-export const PARTS = [
-  { name: "Main wheel", note: "Line by line, or a free spin.", x: 474.2, y: 129.8, ly: 92, side: "r" },
-  { name: "Left and right click", note: "Different in every app, if you like.", x: 526.4, y: 119.0, ly: 152, side: "r" },
-  { name: "Wheel mode button", note: "Flip between clicky and smooth.", x: 474.2, y: 200.9, ly: 212, side: "r" },
-  { name: "Side wheel", note: "Scroll sideways or zoom.", x: 367.1, y: 236.9, ly: 240, side: "l" },
-  { name: "Back and forward", note: "Undo, redo, or anything.", x: 348.2, y: 297.2, ly: 310, side: "l" },
-  { name: "Haptic thumb pad", note: "Hold for the action ring. Feel every step.", x: 324.8, y: 401.6, ly: 392, side: "l" },
+/** The parts of the mouse the hero labels. x and y are on the app's drawing
+ * of the MX Master 4 (app/src/components/mouse/models.ts), ly is where the
+ * label's leader line ends. The labels on the left run side wheel, panel,
+ * then back and forward, so no two leader lines cross. */
+const PART_SPOTS = [
+  { name: "Main wheel", note: "Line by line, or a free spin.", x: 265, y: 132, ly: 92, side: "r" },
+  { name: "Left and right click", note: "Different in every app, if you like.", x: 335, y: 118, ly: 152, side: "r" },
+  { name: "Wheel mode button", note: "Flip between clicky and smooth.", x: 265, y: 240, ly: 212, side: "r" },
+  { name: "Side wheel", note: "Scroll sideways or zoom.", x: 159, y: 283, ly: 240, side: "l" },
+  { name: "Back and forward", note: "Undo, redo, or anything.", x: 133, y: 321, ly: 372, side: "l" },
+  { name: "Haptic thumb pad", note: "Hold for the action ring. Feel every step.", x: 82, y: 292, ly: 310, side: "l" },
 ] as const;
+
+/** The same parts, placed on the hero: the drawing sits at (260, 20), scaled by 0.9. */
+export const PARTS = PART_SPOTS.map((p) => {
+  const [bx, by] = toBox(p.x, p.y);
+  return { ...p, x: +(260 + bx * 0.9).toFixed(1), y: +(20 + by * 0.9).toFixed(1) };
+});
 
 export const NAV = [
   ["#preview", "preview", "The app"],
