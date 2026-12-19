@@ -9,11 +9,14 @@ import {
   APPS, CONTRIBUTING, CONTROLS, DISTROS, FAQ, ISSUES, LEVELS, MACH, NAV, PARTS, RELEASES, RELEASE_LIST, REPO,
   RELEASE, SHOTS, SHOT_NOTES, SLOTS, STAGE, STATUS, SYNC_START, VERSION, type Scr, type SyncState,
 } from "./content";
-import { mouseSvg } from "./mouse";
+import { mouseSvg, toBox } from "./mouse";
 
 const HERO_MOUSE = mouseSvg("hm", true);
 const PROFILE_MOUSE = mouseSvg("pm");
 const MINI_MOUSE = mouseSvg("mm");
+// The numbers beside the app profiles sit on the side wheel, back, forward
+// and the haptic panel, where the settings app puts them.
+const MARKS = ([[164, 262], [130, 330], [122, 284], [82, 292]] as const).map(([x, y]) => toBox(x, y).map((n) => +n.toFixed(1)) as [number, number]);
 
 type Detect = { kind: "found" | "other" | "linux"; name?: string };
 
@@ -930,7 +933,7 @@ export class Page extends Component<object, S> {
           {/* The dots, leader lines and labels float with the mouse, so each dot
               stays on its button. */}
           <div className={"g-float pointer-events-none absolute inset-0 will-change-transform" + (v.hovering ? " [animation-play-state:paused]" : "")}>
-            <div className="g-buzz absolute inset-0 dark:brightness-[.9]">
+            <div className="g-buzz absolute inset-0">
               <svg viewBox="0 0 880 520" className="block h-full w-full overflow-visible" role="img" aria-label="Drawing of the mouse from above, with its buttons labelled">
                 <g transform="translate(260 20) scale(.9)">
                   <g dangerouslySetInnerHTML={{ __html: HERO_MOUSE }} />
@@ -1139,16 +1142,12 @@ export class Page extends Component<object, S> {
           </div>
           <div className="grid grid-cols-1 md:col-span-8 lg:grid-cols-[200px_1fr]" role="tabpanel" id="app-panel" aria-labelledby={v.panelBy}>
             <div className="hidden place-items-center border-r border-ink/[.06] lg:grid">
-              <svg viewBox="0 0 400 540" className="h-[260px] w-auto text-ink dark:brightness-[.9]" aria-hidden="true">
+              <svg viewBox="0 0 400 540" className="h-[260px] w-auto text-ink" aria-hidden="true">
       <g dangerouslySetInnerHTML={{ __html: PROFILE_MOUSE }} />
-                <g fontFamily="Geist Mono, monospace" fontSize="20" fontWeight="500" textAnchor="middle">
-                  <path d="M59 224L119 241" fill="none" stroke="currentColor" strokeOpacity=".28" strokeWidth="1" vectorEffect="non-scaling-stroke"></path><circle cx="119" cy="241" r="5" stroke="currentColor" strokeOpacity=".5" className="fill-white" strokeWidth="1" vectorEffect="non-scaling-stroke"></circle>
-                  <g><circle cx="42" cy="224" r="17" stroke="currentColor" strokeOpacity=".18" strokeWidth="1.5" className={v.mk[0].c}></circle><text x="42" y="231" className={v.mk[0].t}>1</text></g>
-                  <path d="M59 274L99 286" fill="none" stroke="currentColor" strokeOpacity=".28" strokeWidth="1" vectorEffect="non-scaling-stroke"></path><circle cx="99" cy="286" r="5" stroke="currentColor" strokeOpacity=".5" className="fill-white" strokeWidth="1" vectorEffect="non-scaling-stroke"></circle>
-                  <g><circle cx="42" cy="274" r="17" stroke="currentColor" strokeOpacity=".18" strokeWidth="1.5" className={v.mk[1].c}></circle><text x="42" y="281" className={v.mk[1].t}>2</text></g>
-                  <path d="M59 324L80 311" fill="none" stroke="currentColor" strokeOpacity=".28" strokeWidth="1" vectorEffect="non-scaling-stroke"></path><circle cx="80" cy="311" r="5" stroke="currentColor" strokeOpacity=".5" className="fill-white" strokeWidth="1" vectorEffect="non-scaling-stroke"></circle>
-                  <g><circle cx="42" cy="324" r="17" stroke="currentColor" strokeOpacity=".18" strokeWidth="1.5" className={v.mk[2].c}></circle><text x="42" y="331" className={v.mk[2].t}>3</text></g>
-                  <g><circle cx="72" cy="424" r="17" stroke="currentColor" strokeOpacity=".18" strokeWidth="1.5" className={v.mk[3].c}></circle><text x="72" y="431" className={v.mk[3].t}>4</text></g>
+                <g fontFamily="Geist Mono, monospace" fontSize="17" fontWeight="500" textAnchor="middle">
+                  {MARKS.map(([x, y], i) => (
+                    <g key={i}><circle cx={x} cy={y} r="15" stroke="currentColor" strokeOpacity=".22" strokeWidth="1.5" vectorEffect="non-scaling-stroke" className={v.mk[i]!.c}></circle><text x={x} y={y + 6} className={v.mk[i]!.t}>{i + 1}</text></g>
+                  ))}
                 </g>
               </svg>
             </div>
@@ -1197,7 +1196,7 @@ export class Page extends Component<object, S> {
               </div>
               <div className="mt-4 flex items-center gap-4 rounded-[14px] bg-canvas px-4 py-3">
                 <div className={v.miniCls} aria-hidden="true">
-                  <svg viewBox="0 0 400 540" className="h-[58px] w-auto dark:brightness-[.9]">
+                  <svg viewBox="0 0 400 540" className="h-[58px] w-auto">
       <g dangerouslySetInnerHTML={{ __html: MINI_MOUSE }} />
                   </svg>
                 </div>
