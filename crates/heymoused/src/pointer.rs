@@ -281,6 +281,23 @@ impl Watch {
         Some(out)
     }
 
+    /// A wheel the service scrolls for turned, so the kernel's report
+    /// never came: lights it the same way. `thumb` picks the thumb wheel.
+    pub fn turned(&mut self, thumb: bool, now: Instant) -> Vec<(u16, bool)> {
+        let (until, cid) = if thumb {
+            (&mut self.pan_until, THUMB_WHEEL_TURN)
+        } else {
+            (&mut self.wheel_until, WHEEL_TURN)
+        };
+        let lit = until.is_none();
+        *until = Some(now + TURN_HOLD);
+        if lit {
+            vec![(cid, true)]
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Wheels that have been still long enough, as releases.
     pub fn settle(&mut self, now: Instant) -> Vec<(u16, bool)> {
         let mut out = Vec::new();

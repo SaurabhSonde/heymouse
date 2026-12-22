@@ -12,15 +12,23 @@
 //! resolution, bit 0 target (0 means the wheel scrolls normally, 1 means its
 //! movement is sent to software over HID++ instead).
 //!
-//! HeyMouse only ever changes the invert bit. It writes back the resolution
-//! and target bits exactly as it read them, because the Linux kernel driver
-//! sets the resolution itself and scales scrolling to match: changing it
-//! behind the kernel's back would make scrolling 8 times too fast or slow,
-//! and changing the target would stop the wheel scrolling at all.
+//! While the wheel scrolls normally, HeyMouse only ever changes the invert
+//! bit. It writes back the resolution and target bits exactly as it read
+//! them, because the Linux kernel driver sets the resolution itself and
+//! scales scrolling to match: changing it behind the kernel's back would
+//! make scrolling 8 times too fast or slow.
+//!
+//! For a scroll speed or smoothness the wheel can't do itself, HeyMouse
+//! diverts the wheel ([`Device::divert_wheel`]): its movement then comes as
+//! [`WheelMovement`] events, in high resolution, and the kernel sees none of
+//! it, so the service must scroll for it. [`Device::restore_wheel`] puts
+//! back the mode read before diverting. The invert bit only affects normal
+//! scrolling, never the events.
 
 use crate::device::Device;
 use crate::error::{Error, Result};
 use crate::feature_ids::HIRES_WHEEL;
+use crate::report::Report;
 use crate::transport::Transport;
 
 const INVERT: u8 = 1 << 2;
@@ -34,6 +42,36 @@ pub struct WheelCapabilities {
     pub can_invert: bool,
     pub has_ratchet_switch: bool,
     pub ratchets_per_turn: u8,
+}
+
+/// One wheel movement while the wheel is diverted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WheelMovement {
+    /// Counts moved, positive away from you (up). In high resolution there
+    /// are [`WheelCapabilities::multiplier`] counts per notch.
+    pub delta: i16,
+    pub high_resolution: bool,
+}
+
+impl WheelMovement {
+    /// Reads a wheel movement event (function 0, software id 0), if
+    /// `report` is one from the wheel at `feature_index`. Bytes: flags (bit
+    /// 4 high resolution, bits 0 to 3 sampling periods), then the movement
+    /// as a signed 16-bit number, high byte first.
+    pub fn parse(report: &Report, feature_index: u8) -> Option<WheelMovement> {
+        if report.feature_index() != feature_index || report.sw_id() != 0 || report.function() != 0
+        {
+            return None;
+        }
+        let p = report.params();
+        if p.len() < 3 {
+            return None;
+        }
+        Some(WheelMovement {
+            delta: i16::from_be_bytes([p[1], p[2]]),
+            high_resolution: p[0] & (1 << 4) != 0,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +128,35 @@ impl<T: Transport> Device<T> {
         } else {
             state.raw & !INVERT
         };
+        self.call(HIRES_WHEEL, 2, &[mode])?;
+        Ok(())
+    }
+
+    /// Diverts the wheel: its movement comes as [`WheelMovement`] events in
+    /// high resolution instead of scrolling. Returns the mode it had, for
+    /// [`restore_wheel`](Self::restore_wheel). If it was already diverted
+    /// (say, left that way by a service that stopped), the mode returned is
+    /// the normal one with the same resolution and direction.
+    pub fn divert_wheel(&mut self) -> Result<WheelState> {
+        let before = self.wheel_state()?;
+        let want = DIVERTED | HIGH_RES;
+        if before.raw & (DIVERTED | HIGH_RES | INVERT) != want {
+            self.call(HIRES_WHEEL, 2, &[want])?;
+        }
+        Ok(WheelState::from_byte(before.raw & !DIVERTED))
+    }
+
+    /// Lets the wheel scroll normally again, with the mode `before` it was
+    /// diverted, and the direction `inverted` where the wheel can be inverted.
+    pub fn restore_wheel(&mut self, before: WheelState, inverted: bool) -> Result<()> {
+        let mut mode = before.raw & !DIVERTED;
+        if self.wheel_capabilities()?.can_invert {
+            mode = if inverted {
+                mode | INVERT
+            } else {
+                mode & !INVERT
+            };
+        }
         self.call(HIRES_WHEEL, 2, &[mode])?;
         Ok(())
     }
@@ -166,5 +233,48 @@ mod tests {
         assert!(s.inverted && s.high_resolution && s.diverted);
         let s = WheelState::from_byte(0x00);
         assert!(!s.inverted && !s.high_resolution && !s.diverted);
+    }
+
+    #[test]
+    fn divert_then_restore_keeps_the_kernels_resolution() {
+        let mut mock = MockTransport::new()
+            .expect(GET_FEATURE, &[AT_12])
+            // Low resolution, inverted, scrolling normally.
+            .expect(
+                &[0x10, 0xFF, 0x0C, 0x12],
+                &[&[0x11, 0xFF, 0x0C, 0x12, 0x04]],
+            )
+            // Diverted in high resolution, not inverted.
+            .expect(
+                &[0x10, 0xFF, 0x0C, 0x23, 0x03],
+                &[&[0x11, 0xFF, 0x0C, 0x23, 0x03]],
+            )
+            .expect(
+                &[0x10, 0xFF, 0x0C, 0x04],
+                &[&[0x11, 0xFF, 0x0C, 0x04, 0x08, 0x0C, 0x18, 0x00]],
+            )
+            // Back to low resolution, now not inverted.
+            .expect(
+                &[0x10, 0xFF, 0x0C, 0x25, 0x00],
+                &[&[0x11, 0xFF, 0x0C, 0x25, 0x00]],
+            );
+        let mut dev = Device::new(&mut mock, 0xFF);
+        let before = dev.divert_wheel().unwrap();
+        assert!(!before.diverted && !before.high_resolution && before.inverted);
+        dev.restore_wheel(before, false).unwrap();
+        drop(dev);
+        assert!(mock.is_done(), "{:?}", mock.written());
+    }
+
+    #[test]
+    fn reads_wheel_movement() {
+        let r = Report::parse(&[
+            0x11, 0xFF, 0x0C, 0x00, 0x11, 0xFF, 0xF8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ])
+        .unwrap();
+        let m = WheelMovement::parse(&r, 0x0C).unwrap();
+        assert_eq!(m.delta, -8);
+        assert!(m.high_resolution);
+        assert_eq!(WheelMovement::parse(&r, 0x0D), None);
     }
 }

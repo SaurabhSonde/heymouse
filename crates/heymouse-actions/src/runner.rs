@@ -144,6 +144,30 @@ impl<S: InputSink> Runner<S> {
         Ok(())
     }
 
+    /// Scrolls by `hi_res` high-resolution units (120 to a notch) and
+    /// `notches` whole notches, up or right positive, in one frame. For a
+    /// wheel the service scrolls for (see heymoused's wheels module): the
+    /// caller keeps count, so `notches` steps once for every 120 units
+    /// sent, the way a real mouse reports both axes.
+    pub fn wheel(&mut self, horizontal: bool, hi_res: i32, notches: i32) -> io::Result<()> {
+        let (axis, hi) = if horizontal {
+            (rel::HWHEEL, rel::HWHEEL_HI_RES)
+        } else {
+            (rel::WHEEL, rel::WHEEL_HI_RES)
+        };
+        let mut frame = Vec::with_capacity(2);
+        if hi_res != 0 {
+            frame.push(RawEvent::rel(hi, hi_res));
+        }
+        if notches != 0 {
+            frame.push(RawEvent::rel(axis, notches));
+        }
+        if frame.is_empty() {
+            return Ok(());
+        }
+        self.sink.send(&frame)
+    }
+
     fn scroll(&mut self, direction: ScrollDirection, notches: u8) -> io::Result<()> {
         let n = i32::from(notches);
         // Wheel values follow the kernel: up and right are positive.

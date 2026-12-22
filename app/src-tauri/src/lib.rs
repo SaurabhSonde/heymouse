@@ -1,6 +1,7 @@
 //! The HeyMouse settings app: one window, drawn by the web view, that reads
 //! from and writes to the HeyMouse service.
 
+mod accel;
 mod apps;
 mod checks;
 mod edit;
@@ -150,6 +151,23 @@ async fn set_login_start(on: bool) -> Result<system::LoginStart, String> {
 }
 
 #[tauri::command]
+async fn pointer_acceleration() -> accel::Acceleration {
+    async_runtime::spawn_blocking(accel::get)
+        .await
+        .unwrap_or(accel::Acceleration {
+            available: false,
+            on: false,
+        })
+}
+
+#[tauri::command]
+async fn set_pointer_acceleration(on: bool) -> Result<accel::Acceleration, String> {
+    async_runtime::spawn_blocking(move || accel::set(on))
+        .await
+        .map_err(|_| "Couldn't reach your desktop's settings.".to_string())?
+}
+
+#[tauri::command]
 async fn enable_extension() -> Result<(), String> {
     async_runtime::spawn_blocking(system::enable_extension)
         .await
@@ -293,6 +311,8 @@ pub fn run() {
             login_start,
             set_login_start,
             enable_extension,
+            pointer_acceleration,
+            set_pointer_acceleration,
             desktop_info,
             device_report,
             open_page
