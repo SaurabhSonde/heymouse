@@ -53,8 +53,9 @@ pub struct Pointer {
     /// Pointer speed. If the mouse doesn't offer this exact value, the
     /// nearest one it offers is used.
     pub dpi: u16,
-    /// The desktop's pointer acceleration. Kept here so it syncs; the
-    /// service doesn't send it to the mouse.
+    /// The desktop's pointer acceleration. The desktop keeps this itself
+    /// and the app changes it there; it is kept here too so it can sync.
+    /// The service never sends it anywhere.
     pub acceleration: bool,
 }
 
@@ -87,8 +88,11 @@ pub struct Scroll {
     pub smartshift_threshold: u8,
     /// Natural scrolling: content follows the finger.
     pub natural: bool,
-    /// Scroll speed, 1 to 100.
+    /// Scroll speed, 1 to 100. 60 is the wheel's own speed; other values
+    /// make the service scroll for the wheel (see heymoused's wheels
+    /// module), from a quarter as far at 1 to three times at 100.
     pub speed: u8,
+    /// Scroll in fine steps rather than a line at a time.
     pub smooth: bool,
 }
 
@@ -107,7 +111,8 @@ impl Default for Scroll {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThumbWheel {
-    /// 1 to 100.
+    /// 1 to 100. 50 is the wheel's own speed; other values make the
+    /// service scroll for it, from a quarter at 1 to three times at 100.
     pub speed: u8,
     pub inverted: bool,
 }

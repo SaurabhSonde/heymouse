@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { modelFor } from "@/components/mouse/models";
 import { Range } from "@/components/range";
@@ -6,7 +6,7 @@ import { Card, Row } from "@/components/section";
 import { Segmented } from "@/components/segmented";
 import { ErrorLine, useEditRunner } from "@/components/side-panel";
 import { Toggle } from "@/components/toggle";
-import type { Config, Device, Edit, Settings } from "@/lib/backend";
+import { backend, type Acceleration, type Config, type Device, type Edit, type Settings } from "@/lib/backend";
 import { ALL_APPS, label as bindingLabel, resolve } from "@/lib/bindings";
 import type { Navigate } from "@/lib/screens";
 
@@ -97,6 +97,20 @@ export function Scroll({
 }) {
   const { busy, error, run } = useEditRunner(onEdit);
   const [dpiLive, setDpiLive] = useState<number | null>(null);
+  const [accel, setAccel] = useState<Acceleration | null>(null);
+  const [accelError, setAccelError] = useState<string | null>(null);
+
+  // Acceleration belongs to the desktop, so it's read from there.
+  useEffect(() => {
+    let live = true;
+    void backend.acceleration().then(
+      (a) => live && setAccel(a),
+      () => live && setAccel({ available: false, on: false }),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   if (!settings) {
     return (
@@ -113,6 +127,19 @@ export function Scroll({
   const model = modelFor(device);
   const hasThumb = model.controls.some((c) => c.slot === "thumb-wheel");
   const thumbAction = bindingLabel(settings, resolve(settings.config, ALL_APPS, "buttons", "thumb-wheel").binding);
+
+  const setAcceleration = async (on: boolean) => {
+    setAccelError(null);
+    setAccel((a) => (a ? { ...a, on } : a));
+    try {
+      setAccel(await backend.setAcceleration(on));
+      // Kept in the settings file too, for when settings sync between computers.
+      set("pointer.acceleration", on);
+    } catch (e) {
+      setAccelError(String(e));
+      void backend.acceleration().then(setAccel, () => {});
+    }
+  };
 
   const dpi = dpiLive ?? pointer.dpi;
   const travel = ((1920 / Math.max(dpi, 1)) * 2.54).toFixed(1);
@@ -151,6 +178,22 @@ export function Scroll({
           onChange={(v) => set("pointer.dpi", v)}
         />
       </div>
+      <Row
+        title="Pointer acceleration"
+        detail={
+          accelError ??
+          (accel && !accel.available
+            ? "Set this in your desktop's mouse settings"
+            : "Off keeps every move exact. Applies to every mouse")
+        }
+      >
+        <Toggle
+          label="Pointer acceleration"
+          checked={accel?.on ?? false}
+          disabled={!accel?.available}
+          onChange={(on) => void setAcceleration(on)}
+        />
+      </Row>
     </Card>
   );
 
@@ -168,7 +211,16 @@ export function Scroll({
         </button>
       }
     >
-      <Row first title="Invert direction" detail="Rolling forward moves the other way">
+      <Row first title="Speed" detail="How far each roll scrolls">
+        <RowRange
+          value={thumb_wheel.speed}
+          min={1}
+          max={100}
+          label="Thumb wheel speed"
+          onCommit={(v) => set("thumb_wheel.speed", v)}
+        />
+      </Row>
+      <Row title="Invert direction" detail="Rolling forward moves the other way">
         <Toggle
           label="Invert thumb wheel"
           checked={thumb_wheel.inverted}
@@ -195,7 +247,19 @@ export function Scroll({
           />
         </Row>
       )}
-      <Row first={scroll.mode !== "smartshift"} title="Natural direction" detail="Content follows your finger, like a touchpad">
+      <Row first={scroll.mode !== "smartshift"} title="Scroll speed" detail="How far each notch scrolls">
+        <RowRange
+          value={scroll.speed}
+          min={1}
+          max={100}
+          label="Scroll speed"
+          onCommit={(v) => set("scroll.speed", v)}
+        />
+      </Row>
+      <Row title="Smooth scrolling" detail="Glides between lines instead of jumping">
+        <Toggle label="Smooth scrolling" checked={scroll.smooth} onChange={(on) => set("scroll.smooth", on)} />
+      </Row>
+      <Row title="Natural direction" detail="Content follows your finger, like a touchpad">
         <Toggle label="Natural scroll direction" checked={scroll.natural} onChange={(on) => set("scroll.natural", on)} />
       </Row>
     </Card>

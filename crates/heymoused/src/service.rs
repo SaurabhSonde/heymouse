@@ -38,6 +38,7 @@ use crate::link::{self, LinkEvent};
 use crate::mouse_buttons::{run_outputs, RingSignal, SlotButtons};
 use crate::pointer;
 use crate::shared::{DeviceInfo, Focus, Shared, State};
+use crate::wheels::{SlotWheels, Turned};
 
 /// How often to look for new nodes and a changed settings file.
 const SCAN_EVERY: Duration = Duration::from_secs(2);
@@ -58,6 +59,8 @@ struct OpenNode {
     hidraw: Hidraw,
     /// Button state for each mouse on this node, by slot.
     buttons: BTreeMap<u8, SlotButtons>,
+    /// Wheels the service scrolls for, by slot (see the wheels module).
+    wheels: BTreeMap<u8, SlotWheels>,
     /// Reports that arrived while the service was waiting for a reply.
     pending: Vec<Report>,
     /// For a mouse connected directly: its ordinary click and wheel
@@ -76,6 +79,7 @@ impl OpenNode {
             info,
             hidraw,
             buttons: BTreeMap::new(),
+            wheels: BTreeMap::new(),
             pending: Vec::new(),
             pointer,
         }
@@ -264,6 +268,14 @@ fn apply_to_slot(
                 println!("  {:<14} {line}", "buttons");
             }
         }
+        let w = node.wheels.entry(slot).or_default();
+        if fresh {
+            // It woke up or just appeared: it has given its wheels back.
+            w.forget();
+        }
+        for line in w.sync(&mut dev, &config, input.runner.is_some()) {
+            println!("  {:<14} {line}", "wheels");
+        }
     }
     node.pending.extend(dev.take_events());
     Some(shared.lock().upsert_device(info))
@@ -304,6 +316,22 @@ fn handle_report(node: &mut OpenNode, report: &Report, input: &mut Input, news: 
     let slot = report.device_index();
     let device = format!("{}/{slot}", node.short_name());
     let long_only = node.info.long_only();
+    if let Some(w) = node.wheels.get_mut(&slot) {
+        if let Some(turned) = w.report(report, input.runner.as_mut()) {
+            // The kernel sees nothing of a diverted wheel, so light it up
+            // in the app from here.
+            if let Some(watch) = node.pointer.as_mut() {
+                let thumb = turned == Turned::Thumb;
+                news.buttons.extend(
+                    watch
+                        .turned(thumb, Instant::now())
+                        .into_iter()
+                        .map(|(cid, down)| (device.clone(), cid, down)),
+                );
+            }
+            return;
+        }
+    }
     let Some(b) = node.buttons.get_mut(&slot) else {
         return;
     };
@@ -712,6 +740,7 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
                             if let Some(mut b) = node.buttons.remove(&slot) {
                                 input.release(b.forget());
                             }
+                            node.wheels.remove(&slot);
                         }
                         Some(_) => {}
                         None => {
@@ -772,9 +801,19 @@ pub fn run(path: PathBuf, once: bool) -> ExitCode {
         news.send(bus.as_ref(), &shared);
     }
 
-    // A clean stop: give every button back and lift anything held.
+    // A clean stop: give every button and wheel back and lift anything held.
+    let config = shared.lock().config.clone();
     for node in nodes.values_mut() {
         let long_only = node.info.long_only();
+        for (slot, w) in node.wheels.iter_mut() {
+            if !w.any() {
+                continue;
+            }
+            let mut dev = Device::new(&mut node.hidraw, *slot).with_long_only(long_only);
+            for line in w.give_back(&mut dev, &config) {
+                eprintln!("{}: {line}", node.info.dev_path.display());
+            }
+        }
         for (slot, b) in node.buttons.iter_mut() {
             input.release(b.forget_holds());
             let mut dev = Device::new(&mut node.hidraw, *slot).with_long_only(long_only);

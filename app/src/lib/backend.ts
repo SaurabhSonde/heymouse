@@ -129,6 +129,9 @@ export type Prefs = { tray: boolean };
 /** Whether the service starts at login. Only an installed service can be switched. */
 export type LoginStart = { available: boolean; enabled: boolean };
 
+/** The desktop's pointer acceleration. Unavailable on desktops that keep it their own way. */
+export type Acceleration = { available: boolean; on: boolean };
+
 /** The desktop, and who tells HeyMouse which app is in front. */
 export type Desktop = {
   /** The system's name, like "Ubuntu 24.04.1 LTS", or empty. */
@@ -170,6 +173,10 @@ export interface Backend {
   /** Rejects with a message for people when systemctl refuses. */
   setLoginStart(on: boolean): Promise<LoginStart>;
   desktop(): Promise<Desktop>;
+  /** The desktop's pointer acceleration, for every mouse. */
+  acceleration(): Promise<Acceleration>;
+  /** Rejects with a message for people when the desktop refuses. */
+  setAcceleration(on: boolean): Promise<Acceleration>;
   /** Turns the HeyMouse GNOME Shell extension on in GNOME's settings. */
   enableExtension(): Promise<void>;
   /** A made-up sync state to show, for screenshots; empty in the real app. */
@@ -212,6 +219,8 @@ const app: Backend = {
   loginStart: () => invoke<LoginStart>("login_start"),
   setLoginStart: (on) => invoke<LoginStart>("set_login_start", { on }),
   desktop: () => invoke<Desktop>("desktop_info"),
+  acceleration: () => invoke<Acceleration>("pointer_acceleration"),
+  setAcceleration: (on) => invoke<Acceleration>("set_pointer_acceleration", { on }),
   enableExtension: () => invoke<void>("enable_extension"),
   syncPreview: () => invoke<string>("sync_preview"),
   deviceReport: () => invoke<string>("device_report"),
@@ -343,6 +352,7 @@ function demoEdit(s: Settings, e: Edit): Settings {
 
 let demoPrefs: Prefs = { tray: true };
 let demoLogin: LoginStart = { available: true, enabled: true };
+let demoAccel: Acceleration = { available: true, on: false };
 
 function demo(): Backend {
   const which = new URLSearchParams(location.search).get("demo") ?? "connected";
@@ -379,6 +389,8 @@ function demo(): Backend {
     trayAvailable: async () => true,
     loginStart: async () => demoLogin,
     setLoginStart: async (on) => (demoLogin = { available: true, enabled: on }),
+    acceleration: async () => demoAccel,
+    setAcceleration: async (on) => (demoAccel = { available: true, on }),
     desktop: async () => ({
       os: "Ubuntu 25.10",
       session: "wayland",
