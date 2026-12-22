@@ -30,6 +30,8 @@ use std::process::ExitCode;
 mod dbus;
 #[cfg(target_os = "linux")]
 mod service;
+#[cfg(test)]
+mod sim_tests;
 mod wheels;
 #[cfg(target_os = "linux")]
 mod x11_focus;

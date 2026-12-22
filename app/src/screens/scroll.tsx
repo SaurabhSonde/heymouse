@@ -100,15 +100,21 @@ export function Scroll({
   const [accel, setAccel] = useState<Acceleration | null>(null);
   const [accelError, setAccelError] = useState<string | null>(null);
 
-  // Acceleration belongs to the desktop, so it's read from there.
+  // Acceleration belongs to the desktop, so it's read from there, and read
+  // again when you come back to the window, in case you changed it in the
+  // desktop's own settings meanwhile.
   useEffect(() => {
     let live = true;
-    void backend.acceleration().then(
-      (a) => live && setAccel(a),
-      () => live && setAccel({ available: false, on: false }),
-    );
+    const read = () =>
+      void backend.acceleration().then(
+        (a) => live && setAccel(a),
+        () => live && setAccel({ available: false, on: false }),
+      );
+    read();
+    window.addEventListener("focus", read);
     return () => {
       live = false;
+      window.removeEventListener("focus", read);
     };
   }, []);
 
